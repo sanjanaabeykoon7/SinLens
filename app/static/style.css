@@ -1,0 +1,215 @@
+:root {
+  --paper: #efeae0;
+  --paper-light: #faf7f0;
+  --ink: #1b2a4a;
+  --ink-soft: #4a5a7c;
+  --gold: #c68a2e;
+  --line: #d8cfbe;
+  --error: #9c3b2e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'IBM Plex Sans', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 64px 24px 40px;
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 36px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand__mark {
+  font-family: 'Newsreader', serif;
+  font-style: italic;
+  font-weight: 600;
+  font-size: 30px;
+  letter-spacing: 0.2px;
+}
+
+.brand__mark::after {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--gold);
+  border-radius: 50%;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.brand__tag {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.card {
+  background: var(--paper-light);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 28px;
+}
+
+/* Dropzone */
+.dropzone {
+  border: 1.5px dashed #b9ab8e;
+  border-radius: 3px;
+  padding: 56px 24px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  color: var(--ink-soft);
+}
+
+.dropzone:hover, .dropzone.dragover {
+  border-color: var(--gold);
+  background: rgba(198, 138, 46, 0.05);
+}
+
+.dropzone:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.dropzone__icon { color: var(--ink-soft); margin-bottom: 12px; }
+
+.dropzone__title {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.dropzone__sub {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Preview / scanning state */
+.preview__frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.preview__frame img {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+}
+
+.scanbeam {
+  position: absolute;
+  left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold) 50%, transparent);
+  box-shadow: 0 0 12px 2px rgba(198, 138, 46, 0.6);
+  top: 0;
+  animation: sweep 1.6s ease-in-out infinite;
+}
+
+@keyframes sweep {
+  0%   { top: 0%; opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { top: 100%; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanbeam { animation: none; opacity: 0.6; top: 50%; }
+}
+
+.preview__status {
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  margin: 14px 0 0;
+}
+
+/* Result */
+.result__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.result__label {
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}
+
+.copyBtn, .resetBtn {
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 7px 14px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.copyBtn:hover, .resetBtn:hover {
+  border-color: var(--gold);
+  background: rgba(198, 138, 46, 0.08);
+}
+
+.copyBtn:focus-visible, .resetBtn:focus-visible, .dropzone:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.result__text {
+  font-family: 'Noto Sans Sinhala', sans-serif;
+  font-size: 23px;
+  line-height: 1.85;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 20px;
+  margin: 0 0 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.error {
+  text-align: center;
+  padding: 20px 0;
+}
+
+.error p {
+  color: var(--error);
+  font-size: 14.5px;
+  margin: 0 0 16px;
+}
+
+.footnote {
+  margin-top: 28px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  opacity: 0.8;
+}

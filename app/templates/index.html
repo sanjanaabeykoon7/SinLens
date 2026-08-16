@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SinLens — Sinhala OCR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,500;0,600;1,500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Sinhala:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<main class="page">
+  <header class="brand">
+    <span class="brand__mark">SinLens</span>
+    <span class="brand__tag">සිංහල OCR — extract text from document images</span>
+  </header>
+
+  <section class="card" id="card">
+
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept="image/*,.pdf" hidden>
+      <svg class="dropzone__icon" width="40" height="40" viewBox="0 0 24 24" fill="none">
+        <path d="M12 16V4M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <p class="dropzone__title">Drop a Sinhala document image here</p>
+      <p class="dropzone__sub">or click to browse · JPG, PNG, PDF</p>
+    </div>
+
+    <div class="preview" id="preview" hidden>
+      <div class="preview__frame">
+        <img id="previewImg" alt="Uploaded document preview">
+        <div class="scanbeam" id="scanbeam"></div>
+      </div>
+      <p class="preview__status" id="status">Reading the page…</p>
+    </div>
+
+    <div class="result" id="result" hidden>
+      <div class="result__head">
+        <span class="result__label">Extracted text</span>
+        <button class="copyBtn" id="copyBtn">Copy text</button>
+      </div>
+      <p class="result__text" id="resultText" lang="si"></p>
+      <button class="resetBtn" id="resetBtn">Scan another document</button>
+    </div>
+
+    <div class="error" id="error" hidden>
+      <p id="errorText"></p>
+      <button class="resetBtn" id="errorResetBtn">Try another image</button>
+    </div>
+
+  </section>
+
+  <footer class="footnote">
+    Fine-tuned Tesseract OCR engine · trained on the SinOCR dataset · built for Sinhala document digitization in Sri Lanka
+  </footer>
+</main>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

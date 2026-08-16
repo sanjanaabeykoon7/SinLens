@@ -1,0 +1,12 @@
+data/
+output/
+tessdata/
+test_images/
+app/uploads/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.log
+.ipynb_checkpoints/
+.DS_Store

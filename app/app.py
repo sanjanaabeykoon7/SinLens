@@ -41,11 +41,11 @@ def load_handwritten_model():
         return
 
     import tensorflow as tf
-    from tensorflow.keras.layers import (
+    from keras.layers import (
         Input, Conv2D, MaxPool2D, BatchNormalization, Activation,
         Permute, Reshape, Bidirectional, LSTM, Dense
     )
-    from tensorflow.keras.models import Model
+    from keras.models import Model
 
     with open(HW_VOCAB_PATH, 'r', encoding='utf-8') as f:
         vocab_data = json.load(f)

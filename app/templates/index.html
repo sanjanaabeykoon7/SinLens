@@ -16,6 +16,13 @@
     <span class="brand__tag">සිංහල OCR — extract text from document images</span>
   </header>
 
+  <div class="modeToggle" id="modeToggle">
+    <button class="modeBtn modeBtn--active" data-mode="printed" id="modeBtnPrinted">Printed</button>
+    <button class="modeBtn" data-mode="handwritten" id="modeBtnHandwritten">Handwritten</button>
+  </div>
+
+  <p class="modeHint" id="modeHint">Upload a printed Sinhala document image or PDF.</p>
+
   <section class="card" id="card">
 
     <div class="dropzone" id="dropzone">
@@ -25,7 +32,7 @@
         <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
       </svg>
       <p class="dropzone__title">Drop a Sinhala document image here</p>
-      <p class="dropzone__sub">or click to browse · JPG, PNG, PDF</p>
+      <p class="dropzone__sub" id="dropzoneSub">or click to browse · JPG, PNG, PDF</p>
     </div>
 
     <div class="preview" id="preview" hidden>

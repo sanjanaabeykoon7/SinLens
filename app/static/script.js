@@ -11,6 +11,31 @@ const resetBtn = document.getElementById('resetBtn');
 const errorBox = document.getElementById('error');
 const errorText = document.getElementById('errorText');
 const errorResetBtn = document.getElementById('errorResetBtn');
+const modeBtnPrinted = document.getElementById('modeBtnPrinted');
+const modeBtnHandwritten = document.getElementById('modeBtnHandwritten');
+const modeHint = document.getElementById('modeHint');
+const dropzoneSub = document.getElementById('dropzoneSub');
+
+let currentMode = 'printed';
+
+function setMode(mode) {
+  currentMode = mode;
+  modeBtnPrinted.classList.toggle('modeBtn--active', mode === 'printed');
+  modeBtnHandwritten.classList.toggle('modeBtn--active', mode === 'handwritten');
+
+  if (mode === 'handwritten') {
+    modeHint.textContent = 'Upload a single line of handwritten Sinhala text (image only, no PDF).';
+    dropzoneSub.textContent = 'or click to browse · JPG, PNG (single line)';
+    fileInput.setAttribute('accept', 'image/*');
+  } else {
+    modeHint.textContent = 'Upload a printed Sinhala document image or PDF.';
+    dropzoneSub.textContent = 'or click to browse · JPG, PNG, PDF';
+    fileInput.setAttribute('accept', 'image/*,.pdf');
+  }
+}
+
+modeBtnPrinted.addEventListener('click', () => setMode('printed'));
+modeBtnHandwritten.addEventListener('click', () => setMode('handwritten'));
 
 dropzone.addEventListener('click', () => fileInput.click());
 dropzone.setAttribute('tabindex', '0');
@@ -45,6 +70,7 @@ function handleFile(file) {
 
   const formData = new FormData();
   formData.append('image', file);
+  formData.append('mode', currentMode);
 
   fetch('/extract', { method: 'POST', body: formData })
     .then(res => res.json())

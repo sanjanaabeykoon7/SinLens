@@ -1,6 +1,6 @@
 import os
 import io
-import json
+import sys
 import uuid
 import numpy as np
 from flask import Flask, render_template, request, jsonify
@@ -9,11 +9,13 @@ import cv2
 import fitz  # PyMuPDF
 from PIL import Image
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
 app = Flask(__name__)
 
 # ---------- Printed model (Tesseract) config ----------
-TESSERACT_CMD = r'D:\Program Files\Tesseract-OCR\tesseract.exe'
-TESSDATA_DIR = r'D:\Assignments\BSc\Sem2\Research\SinLens\tessdata'
+TESSERACT_CMD = os.environ.get('TESSERACT_CMD', r'D:\Program Files\Tesseract-OCR\tesseract.exe')
+TESSDATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'tessdata'))
 UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), 'uploads')
 PRINTED_MODEL_NAME = 'sin_sinlens_v4'
 
@@ -21,112 +23,37 @@ pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 # ---------- Handwritten model (CRNN) config ----------
-HW_CHECKPOINT_DIR = r'D:\Assignments\BSc\Sem2\Research\SinLens\output\checkpoints\handwritten'
-HW_WEIGHTS_PATH = os.path.join(HW_CHECKPOINT_DIR, 'sinlens_crnn_best.weights.h5')
-HW_VOCAB_PATH = os.path.join(HW_CHECKPOINT_DIR, 'sinlens_crnn_vocab.json')
+# The architecture, preprocessing, and decoding all live in the `sinlens`
+# package. They used to be duplicated here, which meant any change to training
+# preprocessing degraded serving silently instead of failing loudly.
+HW_CHECKPOINT_DIR = os.path.join(os.path.dirname(__file__), '..', 'output',
+                                 'checkpoints', 'handwritten')
 
-IMG_HEIGHT = 64
-MAX_WIDTH = 768
-DOWNSAMPLE_FACTOR = 8
-
-_hw_model = None
-_idx_to_char = None
-_blank_idx = None
+_recognizer = None
 
 
 def load_handwritten_model():
-    """Lazy-load the CRNN model + vocab (only once, on first handwritten request)."""
-    global _hw_model, _idx_to_char, _blank_idx
-    if _hw_model is not None:
-        return
+    """Lazy-load the recognizer on the first handwritten request.
 
-    import tensorflow as tf
-    from keras.layers import (
-        Input, Conv2D, MaxPool2D, BatchNormalization, Activation,
-        Permute, Reshape, Bidirectional, LSTM, Dense
-    )
-    from keras.models import Model
+    Prefers a current-format checkpoint and falls back to the legacy one, so
+    the app keeps working on the existing weights until retraining lands.
+    """
+    global _recognizer
+    if _recognizer is not None:
+        return _recognizer
 
-    with open(HW_VOCAB_PATH, 'r', encoding='utf-8') as f:
-        vocab_data = json.load(f)
-    _idx_to_char = {int(k): v for k, v in vocab_data['idx_to_char'].items()}
-    num_classes = len(_idx_to_char) + 1
-    _blank_idx = num_classes - 1
+    from sinlens import infer
 
-    inp = Input(shape=(IMG_HEIGHT, MAX_WIDTH, 1), name='backbone_input')
-
-    x = Conv2D(32, (3, 3), padding='same', name='backbone_conv1a')(inp)
-    x = BatchNormalization(name='backbone_bn1a')(x)
-    x = Activation('relu')(x)
-    x = Conv2D(32, (3, 3), padding='same', name='backbone_conv1b')(x)
-    x = BatchNormalization(name='backbone_bn1b')(x)
-    x = Activation('relu')(x)
-    x = MaxPool2D(pool_size=(2, 2), name='backbone_pool1')(x)
-
-    x = Conv2D(64, (3, 3), padding='same', name='backbone_conv2a')(x)
-    x = BatchNormalization(name='backbone_bn2a')(x)
-    x = Activation('relu')(x)
-    x = Conv2D(64, (3, 3), padding='same', name='backbone_conv2b')(x)
-    x = BatchNormalization(name='backbone_bn2b')(x)
-    x = Activation('relu')(x)
-    x = MaxPool2D(pool_size=(2, 2), name='backbone_pool2')(x)
-
-    x = Conv2D(128, (3, 3), padding='same', name='backbone_conv3a')(x)
-    x = BatchNormalization(name='backbone_bn3a')(x)
-    x = Activation('relu')(x)
-    x = MaxPool2D(pool_size=(2, 2), name='backbone_pool3')(x)
-
-    x = Permute((2, 1, 3), name='swap_h_w')(x)
-    w = x.shape[1]
-    h = x.shape[2]
-    x = Reshape((w, h * 128), name='reshape_to_seq')(x)
-
-    x = Bidirectional(LSTM(256, return_sequences=True), name='bilstm_1')(x)
-    x = Bidirectional(LSTM(256, return_sequences=True), name='bilstm_2')(x)
-    out = Dense(num_classes, activation='softmax', name='ctc_out')(x)
-
-    model = Model(inp, out, name='sinlens_crnn')
-    model.load_weights(HW_WEIGHTS_PATH)
-    _hw_model = model
-
-
-def preprocess_handwritten(pil_img):
-    """Same pipeline used in training: grayscale, fixed height, padded width."""
-    img = pil_img.convert('L')
-    w, h = img.size
-    new_w = max(1, int(w * (IMG_HEIGHT / h)))
-    img = img.resize((new_w, IMG_HEIGHT))
-    arr = np.array(img, dtype=np.float32) / 255.0
-
-    if new_w >= MAX_WIDTH:
-        arr = arr[:, :MAX_WIDTH]
-    else:
-        pad = np.ones((IMG_HEIGHT, MAX_WIDTH - new_w), dtype=np.float32)
-        arr = np.concatenate([arr, pad], axis=1)
-
-    return arr[..., np.newaxis]
-
-
-def ctc_decode_greedy(preds):
-    pred_ids = np.argmax(preds, axis=-1)
-    results = []
-    for seq in pred_ids:
-        chars = []
-        prev = -1
-        for idx in seq:
-            if idx != prev and idx != _blank_idx:
-                chars.append(_idx_to_char.get(int(idx), ''))
-            prev = idx
-        results.append(''.join(chars))
-    return results
+    _recognizer = infer.load_best_available(HW_CHECKPOINT_DIR)
+    if _recognizer is None:
+        raise FileNotFoundError(
+            f'no handwritten checkpoint found in {HW_CHECKPOINT_DIR}')
+    app.logger.info('loaded handwritten recognizer (%s format)', _recognizer.format)
+    return _recognizer
 
 
 def run_handwritten_ocr(pil_img):
-    load_handwritten_model()
-    x = preprocess_handwritten(pil_img)
-    x = np.expand_dims(x, axis=0)
-    preds = _hw_model.predict(x, verbose=0)
-    return ctc_decode_greedy(preds)[0].strip()
+    return load_handwritten_model().recognize(pil_img)
 
 
 # ---------- Printed model (Tesseract) functions ----------
@@ -180,9 +107,25 @@ def extract_printed_from_pdf(filepath):
 
 
 def extract_handwritten_from_image(filepath):
-    pil_img = Image.open(filepath)
-    text = run_handwritten_ocr(pil_img)
+    with Image.open(filepath) as pil_img:
+        text = run_handwritten_ocr(pil_img.copy())
     return text, 1
+
+
+def handwritten_line_too_wide(filepath):
+    """True if the image is too elongated to fit the model's fixed input width.
+
+    The recognizer refuses these rather than transcribing a truncated crop, so
+    the UI needs to say why instead of reporting 'no text detected'.
+    """
+    from sinlens.preprocess import IMG_HEIGHT, MAX_WIDTH
+
+    recognizer = load_handwritten_model()
+    if getattr(recognizer, 'format', None) != 'current':
+        return False  # the legacy model truncates instead of refusing
+    with Image.open(filepath) as im:
+        w, h = im.size
+    return h > 0 and round(w * (IMG_HEIGHT / h)) > MAX_WIDTH
 
 
 @app.route('/')
@@ -217,6 +160,9 @@ def extract():
                 file_type = 'image'
 
         if not text:
+            if mode == 'handwritten' and handwritten_line_too_wide(filepath):
+                return jsonify({'error': 'This line is too long for handwritten mode. '
+                                         'Crop it into shorter segments and try again.'}), 200
             return jsonify({'error': 'No Sinhala text could be detected in this file.'}), 200
 
         return jsonify({'text': text, 'file_type': file_type, 'pages': pages, 'mode': mode})

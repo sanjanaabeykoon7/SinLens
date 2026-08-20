@@ -10,3 +10,18 @@ venv/
 *.log
 .ipynb_checkpoints/
 .DS_Store
+
+# Model weights and datasets never enter the repo (local disk is ~10GB free).
+# Keep only the best-CER checkpoint, on Drive.
+*.h5
+*.pth
+*.traineddata
+*.checkpoint
+
+# Frozen experiment config is code, not data, and must be committed:
+# sinlens/charset.json and sinlens/hw_split.json are covered by neither rule
+# above, but call it out so nobody adds sinlens/ to the ignore list.
+!sinlens/charset.json
+!sinlens/hw_split.json
+
+.pytest_cache/

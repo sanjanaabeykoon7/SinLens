@@ -1,0 +1,36 @@
+# SinLens dependencies.
+#
+# Versions are pinned with lower bounds where the API matters:
+#
+#   keras >= 3      `keras.backend.ctc_batch_cost` was REMOVED in Keras 3. The
+#                   replacement `keras.ops.ctc_loss` takes logits (not softmax)
+#                   and defaults blank to index 0 (not the last index). Code
+#                   written against Keras 2 fails or, worse, trains against the
+#                   wrong objective without raising.
+#
+#   albumentations  The 1.x -> 2.x transition renamed ElasticTransform and
+#                   GridDistortion arguments. Pinned to 2.x, which is what
+#                   sinlens/augment.py is written against.
+
+tensorflow>=2.16
+keras>=3.0
+numpy>=1.26
+pandas>=2.0
+Pillow>=10.0
+opencv-python>=4.8
+
+# Web app
+Flask>=3.0
+pytesseract>=0.3.10
+PyMuPDF>=1.23
+
+# Augmentation (CER plan item 2)
+albumentations>=2.0,<3.0
+
+# Beam search + language model (CER plan item 4).
+# kenlm builds from source and needs cmake + a C++ toolchain; on Colab install
+# with:  !pip install https://github.com/kpu/kenlm/archive/master.zip
+pyctcdecode>=0.5.0
+
+# Tests
+pytest>=8.0

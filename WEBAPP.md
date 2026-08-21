@@ -135,17 +135,67 @@ call, and particle positions are never touched by JavaScript.
 
 > The natural Three.js approach — `PointsMaterial` with positions updated in a
 > JS loop and re-uploaded each frame — is the one thing that must not be done
-> here. It would put 10,000 per-frame writes plus a buffer upload on the main
+> here. It would put 26,000 per-frame writes plus a buffer upload on the main
 > thread, competing with TensorFlow. That is worse than raw WebGL, not safer.
 
 Glow comes from additive blending of small points over a static CSS gradient
-(`.hero__aurora`), never from large soft sprites: 20,000 32px sprites would be
-20M fragments a frame, while 20,000 3px points is nothing.
+(`.hero__aurora`), never from large soft sprites: 26,000 32px sprites would be
+26M fragments a frame, while 26,000 3px points is nothing.
 
-The field drifts on a cheap pseudo-curl flow and periodically converges into a
-Sinhala glyph, holds, and disperses — the product reads letters out of noise, so
-the hero does it literally. Glyph targets are sampled once by rasterising to an
-offscreen 2D canvas and reading back ink pixels.
+The field drifts on a cheap pseudo-curl flow. **Most of the points are a
+permanent particle wordmark reading "SinLens"**, large and centred behind the
+copy; the rest stay in free flow around it. Word points carry `aWord = 1` and a
+sampled `aTarget`, and the shader does `mix(flow, word, aWord)`.
+
+**There is no assemble-on-load animation and no morph cycle.** `aWord` is fixed
+per particle, so the word is complete on the first frame — the page never shows
+a scatter resolving into a wordmark, and the CPU advances no per-frame state at
+all. All that is uploaded each frame is `uTime` and the two eased pointer
+components; the drift and the wobble come from `uTime` inside the shader.
+
+**The shader works in clip space (−1..1 on both axes).** That is what makes the
+field fill the viewport; only the word and the pointer radius correct for
+aspect. It used to compute a square-ish field and divide x by the aspect at the
+end, which pinned every particle into a band `1.05 / aspect` wide — on a 1900px
+hero, a cloud down the middle with bare edges either side.
+
+Targets are sampled once per tier by rasterising the word to an offscreen 2D
+canvas (Sora 700) and reading back ink pixels, normalised so the ink box spans
+x ∈ [−0.5, 0.5] with y to scale. **The font size used there does not set the
+size on screen** — `resize()` fits the word to the canvas instead:
+
+```
+fitWidth  = 2 * (1 - 2 * PAD_X)                      // clip space is 2 wide
+fitHeight = 2 * (1 - 2 * PAD_Y) / (wordAspect * aspect)
+uWordScale = min(fitWidth, fitHeight)
+```
+
+`wordAspect` is the **measured ink** height/width from the sample, not the font
+metrics — the two differ by ascender and side bearings, and it is the ink that
+has to fit. `PAD_X` 0.07 / `PAD_Y` 0.12 leave a margin per side, and the x
+margin is deliberately wider than the 0.075 clip units the pointer can shove a
+point, so a letter never clips the edge when the cursor is beside it. Whichever
+constraint binds wins, so the whole word is inside the viewport on a wide
+desktop, a narrow phone and a squat window alike. `aTarget.y` is multiplied by
+`uAspect` in the shader to undo clip space's non-square pixels, so the letters
+stay in proportion. `uWordShift` is (0, 0) — centred.
+
+Restrained, because it sits behind live copy, but not so restrained it stops
+reading:
+
+| | free field | wordmark |
+|---|---|---|
+| `vFade` | 0.72 | **0.40** |
+| point size | 1.05–1.9, 16% at 2.3–4.2 | 1.9–2.9, even |
+| motion | full flow | ±0.006 wobble only |
+
+Word points are **bigger** than the flow's, not smaller. Spread across letters
+1500px wide, 1px points at DPR 1 are sub-pixel dust that never resolves into a
+word — the first attempt at this was invisible on the page and only legible in
+an isolated screenshot. They stay *even* in size, though: a scatter of large
+soft points smears the letterforms shut. Tint runs cyan → violet across the word
+by target x. Pointer repulsion (0.075, falloff ÷12) applies to every point, word
+included, so the letters part slightly under the cursor and settle back.
 
 ### Performance guards — all five are load-bearing
 
@@ -155,16 +205,34 @@ offscreen 2D canvas and reading back ink pixels.
 4. **OCR in flight → loop stops.** `app.js` dispatches `sinlens:busy` /
    `sinlens:idle` around every request. This is the guard that matters most:
    inference is CPU-bound TensorFlow in this same process.
-5. WebGL context lost → canvas removed, gradient remains.
+5. WebGL context lost → loop stops; if `webglcontextrestored` arrives the tier
+   is rebuilt and the loop resumes, and only after 3s of silence is the canvas
+   removed and the gradient left. **Removing it immediately was wrong**: a
+   context blip is routine (headless Chrome on SwiftShader loses and restores it
+   on nearly every load, ~6ms apart) and it killed the hero for the whole
+   session. Rebuilding is required, not optional — buffers and programs die
+   with the context.
 
 Plus an adaptive tier measured over ~90 frames after warmup, starting at MED so
 a weak machine never sees a stuttering first impression:
 
-| tier | particles | DPR |
-|---|---|---|
-| HIGH | 20,000 | 1.5 |
-| MED (start) | 10,000 | 1.25 |
-| LOW | 5,000 | 1.0 |
+| tier | particles | DPR | share on the word |
+|---|---|---|---|
+| HIGH | 26,000 | 1.5 | 52% |
+| MED (start) | 14,000 | 1.25 | 58% |
+| LOW | 9,000 | 1.0 | **70%** |
+
+Counts went up with the full-viewport field: the same points now cover roughly
+twice the area. **The word's share rises as the count falls** — at the bottom
+tier the letters are what has to survive and a thinner drift around them is the
+right thing to give up. With a flat share the low tier lost the wordmark
+entirely, which is the one thing the hero is for.
+
+**A software rasteriser starts at LOW**, without waiting ~90 frames for the
+adaptive step to notice. `WEBGL_debug_renderer_info` matching
+`swiftshader|llvmpipe|software|basic render` is the only profile where these
+points are drawn by the CPU rather than the GPU, so it is the only one where the
+hero could compete with inference for the thing inference needs.
 
 Steps up under 10ms mean frame time, down over 20ms, capped at 3 adaptations
 because each rebuild re-rasterises the glyphs and costs a visible hitch.
@@ -178,10 +246,11 @@ in the DOM. Nothing about the hero is required for the app to work.
 - `resize()` must derive DPR from the **tier**, never read it back from the
   renderer. Reading back and re-capping shrinks it slightly every resize, so the
   hero slowly goes soft as the window is dragged.
-- `document.fonts.ready` alone is not enough before rasterising a glyph: it
+- `document.fonts.ready` alone is not enough before rasterising the word: it
   resolves when nothing is *pending*, and a face nothing has requested yet is
-  not pending. `document.fonts.load(...)` first. The failure is invisible — a
-  fallback face renders *something*, just the wrong shape.
+  not pending. `document.fonts.load("700 100px 'Sora'", WORD)` first. The
+  failure is invisible — a fallback face renders *something*, just the wrong
+  shape.
 
 ## Scrolling and motion
 
@@ -239,3 +308,15 @@ stretches it to fill the whole shot; temporarily pin it to a pixel height to
 capture the page below. Add `--use-gl=swiftshader --enable-unsafe-swiftshader`
 to see the particles (software-rendered, so it settles on a lower tier than real
 hardware would).
+
+**Headless produces only a handful of animation frames, whatever
+`--virtual-time-budget` says** — it drives rAF from compositor frames, not from
+the virtual clock, so anything time-based has barely started when the shot is
+taken. The wordmark photographs correctly regardless, because it is formed on
+frame one; this bit the earlier assemble-on-load version, which could only be
+captured by disabling its own intro. Note that SwiftShader also trips the
+software-renderer check, so a headless shot is always the **LOW tier** — the
+worst case, not what real hardware shows.
+
+Scratch screenshots go in `D:\claude\`, never the repo and never the shell's
+working directory.

@@ -323,14 +323,24 @@ def detect_lines(mask, min_height_frac=0.004, min_ink_frac=0.08):
     return _mark_paragraphs(_merge_overlapping(boxes))
 
 
-def _merge_overlapping(boxes, overlap_frac=0.35):
-    """Merge consecutive boxes that share most of their vertical extent.
+def _merge_overlapping(boxes, overlap_frac=0.2, thin_frac=0.55, near_frac=0.6):
+    """Reunite bands that the row profile split out of a single text line.
 
-    The row profile splits one text line into two bands whenever the writer's
-    diacritics sit in a distinct horizontal strip above the body -- which in
-    Sinhala is common, and which produced 53 detections for 48 real lines. Two
-    boxes that overlap vertically are one line, not two, whatever the profile
-    said, so this reconciles them after the components have fixed the extents.
+    Sinhala stacks vowel signs well above and below the body of the line, and
+    the profile frequently reads that upper strip as its own band: on the page
+    benchmark it turned 80 true lines into 87 detections, and on tight
+    single-line crops it fragmented 16 of 227 into two or three "lines" that
+    were then transcribed separately, scoring 246% CER.
+
+    Two tests, because the fragments show up in two shapes:
+
+    * they overlap vertically at all worth speaking of -- measured gaps between
+      a diacritic strip and its body were mostly *negative*; or
+    * one is much thinner than the other and sits right against it. A diacritic
+      strip is a quarter the height of the body it belongs to, whereas two real
+      text lines are about as tall as each other. That height ratio is what
+      keeps this from merging genuinely adjacent lines on a tightly written
+      page, where a plain distance threshold would.
     """
     if not boxes:
         return boxes
@@ -338,7 +348,9 @@ def _merge_overlapping(boxes, overlap_frac=0.35):
     for b in boxes[1:]:
         prev = merged[-1]
         overlap = min(prev.y + prev.h, b.y + b.h) - max(prev.y, b.y)
-        if overlap > overlap_frac * min(prev.h, b.h):
+        tall, short = max(prev.h, b.h), min(prev.h, b.h)
+        is_fragment = short < thin_frac * tall and -overlap < near_frac * tall
+        if overlap > overlap_frac * short or is_fragment:
             x0, y0 = min(prev.x, b.x), min(prev.y, b.y)
             x1 = max(prev.x + prev.w, b.x + b.w)
             y1 = max(prev.y + prev.h, b.y + b.h)

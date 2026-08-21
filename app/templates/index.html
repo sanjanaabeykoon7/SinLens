@@ -1,67 +1,157 @@
 <!DOCTYPE html>
-<html lang="si">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="SinLens — Sinhala OCR for printed documents and handwritten notes.">
 <title>SinLens — Sinhala OCR</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,500;0,600;1,500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Sinhala:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,400;0,500;0,600;1,400;1,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Sinhala:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script>
+  // Set the theme before first paint so the page never flashes the wrong one.
+  try {
+    var t = localStorage.getItem('sinlens-theme');
+    if (t) document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+</script>
 </head>
 <body>
 
-<main class="page">
-  <header class="brand">
-    <span class="brand__mark">SinLens</span>
-    <span class="brand__tag">සිංහල OCR — extract text from document images</span>
-  </header>
+<div class="backdrop" aria-hidden="true"></div>
 
-  <div class="modeToggle" id="modeToggle">
-    <button class="modeBtn modeBtn--active" data-mode="printed" id="modeBtnPrinted">Printed</button>
-    <button class="modeBtn" data-mode="handwritten" id="modeBtnHandwritten">Handwritten</button>
+<header class="topbar">
+  <div class="topbar__inner">
+    <a class="brand" href="/">
+      <svg class="brand__lens" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="7" stroke="currentColor" stroke-width="1.7"/>
+        <path d="M15.8 15.8L21 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        <path d="M7 9.2h7M7 12h4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".75"/>
+      </svg>
+      <span class="brand__mark">SinLens</span>
+    </a>
+    <div class="topbar__right">
+      <span class="topbar__tag" lang="si">සිංහල OCR</span>
+      <button class="iconBtn" id="themeBtn" type="button" aria-label="Switch colour theme">
+        <svg class="iconBtn__sun" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"
+                stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <svg class="iconBtn__moon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M20 14.2A8.2 8.2 0 019.8 4a8.4 8.4 0 102.4 16.4 8.4 8.4 0 007.8-6.2z"
+                stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
   </div>
+</header>
 
-  <p class="modeHint" id="modeHint">Upload a printed Sinhala document image or PDF.</p>
+<main class="page">
+
+  <section class="hero">
+    <h1 class="hero__title">Read Sinhala <em>off the page.</em></h1>
+    <p class="hero__sub">
+      Printed documents and handwritten notes — a photo, a scan, or a PDF —
+      turned into selectable Unicode text.
+    </p>
+    <ul class="stats">
+      <li><b>9.99%</b><span>printed CER</span></li>
+      <li><b>26.83%</b><span>handwritten CER</span></li>
+      <li><b>128</b><span>character classes</span></li>
+    </ul>
+  </section>
 
   <section class="card" id="card">
 
+    <div class="modeToggle" id="modeToggle" role="tablist" aria-label="Text type">
+      <button class="modeBtn modeBtn--active" data-mode="printed" id="modeBtnPrinted"
+              role="tab" aria-selected="true" type="button">
+        <span class="modeBtn__name">Printed</span>
+        <span class="modeBtn__engine">Tesseract LSTM</span>
+      </button>
+      <button class="modeBtn" data-mode="handwritten" id="modeBtnHandwritten"
+              role="tab" aria-selected="false" type="button">
+        <span class="modeBtn__name">Handwritten</span>
+        <span class="modeBtn__engine">CRNN + CTC</span>
+      </button>
+    </div>
+
+    <p class="modeHint" id="modeHint">Upload a printed Sinhala document image or PDF.</p>
+
+    <div class="layoutRow" id="layoutRow" hidden>
+      <span class="layoutRow__label">Layout</span>
+      <div class="segmented" id="layoutToggle" role="radiogroup" aria-label="Page layout">
+        <button class="seg seg--active" data-layout="auto" role="radio" aria-checked="true" type="button">Auto</button>
+        <button class="seg" data-layout="line" role="radio" aria-checked="false" type="button">Single line</button>
+        <button class="seg" data-layout="page" role="radio" aria-checked="false" type="button">Full page</button>
+      </div>
+      <p class="layoutRow__note" id="layoutNote">Detects whether the upload is one cropped line or a whole page.</p>
+    </div>
+
     <div class="dropzone" id="dropzone">
       <input type="file" id="fileInput" accept="image/*,.pdf" hidden>
-      <svg class="dropzone__icon" width="40" height="40" viewBox="0 0 24 24" fill="none">
-        <path d="M12 16V4M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-      </svg>
-      <p class="dropzone__title">Drop a Sinhala document image here</p>
+      <div class="dropzone__ring" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
+          <path d="M12 16V4M12 4L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <p class="dropzone__title">Drop a Sinhala document here</p>
       <p class="dropzone__sub" id="dropzoneSub">or click to browse · JPG, PNG, PDF</p>
     </div>
 
     <div class="preview" id="preview" hidden>
       <div class="preview__frame">
-        <img id="previewImg" alt="Uploaded document preview">
+        <img id="previewImg" alt="Preview of the uploaded document">
+        <div class="preview__pdf" id="previewPdf" hidden>
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M14 3v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+          <span id="previewPdfName">document.pdf</span>
+        </div>
         <div class="scanbeam" id="scanbeam"></div>
       </div>
       <p class="preview__status" id="status">Reading the page…</p>
+      <p class="preview__timer" id="timer"></p>
     </div>
 
     <div class="result" id="result" hidden>
       <div class="result__head">
-        <span class="result__label">Extracted text</span>
-        <button class="copyBtn" id="copyBtn">Copy text</button>
+        <span class="result__label" id="resultLabel">Extracted text</span>
+        <div class="result__actions">
+          <button class="ghostBtn" id="downloadBtn" type="button">Download .txt</button>
+          <button class="ghostBtn" id="copyBtn" type="button">Copy</button>
+        </div>
       </div>
+      <div class="result__meta" id="resultMeta"></div>
       <p class="result__text" id="resultText" lang="si"></p>
-      <button class="resetBtn" id="resetBtn">Scan another document</button>
+      <button class="resetBtn" id="resetBtn" type="button">Scan another document</button>
     </div>
 
     <div class="error" id="error" hidden>
+      <svg class="error__icon" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M12 7.5v5.2M12 16.2v.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
       <p id="errorText"></p>
-      <button class="resetBtn" id="errorResetBtn">Try another image</button>
+      <button class="resetBtn" id="errorResetBtn" type="button">Try another file</button>
     </div>
 
   </section>
 
   <footer class="footnote">
-    Fine-tuned Tesseract OCR engine · trained on the SinOCR dataset · built for Sinhala document digitization in Sri Lanka
+    <p>
+      Printed text runs on a Tesseract 5 LSTM fine-tuned on the SinOCR corpus.
+      Handwriting runs on a custom CRNN trained with CTC loss, pretrained on
+      30,000 printed lines and transferred to handwriting; full pages are
+      deskewed and split into lines before recognition.
+    </p>
+    <p class="footnote__thin">A final-year BSc research project on Sinhala document digitization.</p>
   </footer>
+
 </main>
 
 <script src="{{ url_for('static', filename='script.js') }}"></script>

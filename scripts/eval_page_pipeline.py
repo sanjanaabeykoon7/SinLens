@@ -196,8 +196,8 @@ def main():
     print(f'lines detected        : {detected} / {expected} true')
     print(f'matched at IoU > 0.5  : {matched} / {expected} '
           f'({100 * matched / expected:.1f}%)')
-    print(f'mean |residual skew|  : {np.mean(np.abs(skews)):.2f} deg  '
-          f'(max {np.max(np.abs(skews)):.2f})')
+    print(f'residual skew         : {np.mean(np.abs(skews)):.2f} deg mean, '
+          f'{np.max(np.abs(skews)):.2f} max  (vs applied + intrinsic tilt)')
     print()
     print(f'  CER, true boxes             : {oracle:6.2f}%   <- recognition alone')
     print(f'  CER, true boxes + splitter  : {oracle_split:6.2f}%   '

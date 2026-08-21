@@ -6,6 +6,10 @@
 <meta name="description" content="SinLens — Sinhala OCR for printed documents and handwritten notes.">
 <meta name="color-scheme" content="dark light">
 <title>SinLens — Sinhala OCR</title>
+<!-- Same mark as the navbar. SVG for anything modern, PNG for the rest;
+     both are local, like everything else this page loads. -->
+<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="alternate icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png">
 <!-- Fonts are self-hosted (scripts/vendor_fonts.py). The app must work with no
      internet at all, and offline a Google Fonts link left Sinhala text relying
      on the OS happening to ship a Sinhala face. -->
@@ -26,6 +30,17 @@
      stays consistent and the page needs no extra request. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
+    <!-- Brand mark: the Sinhala kombuva (U+0DD9) as a monoline hook, its spiral
+         eye doubling as a lens. userSpaceOnUse, not the objectBoundingBox
+         default -- a bounding box that is zero on either axis renders nothing,
+         and this way the ramp is identical at every size the mark is used. -->
+    <linearGradient id="markGrad" gradientUnits="userSpaceOnUse" x1="4" y1="4" x2="28" y2="28">
+      <stop offset="0" stop-color="var(--accent)"/>
+      <stop offset="1" stop-color="var(--accent-2)"/>
+    </linearGradient>
+    <symbol id="i-mark" viewBox="0 0 32 32">
+      <path d="M26.2 9.6C23.4 5.2 16.4 3.4 11.6 6.6C6.2 10.2 4.6 18.6 8.8 23.6C12.4 27.9 19.8 27.4 21.6 22.2C22.9 18.5 19.8 15.2 16.4 16.1C13.6 16.8 12.6 20.2 14.6 21.8" fill="none" stroke="url(#markGrad)" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
     <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 16.5V4.5M12 4.5 7.5 9M12 4.5 16.5 9"/><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/>
     </symbol>
@@ -82,7 +97,7 @@
 <header class="nav" id="nav">
   <div class="nav__inner shell">
     <a class="lockup" href="#top">
-      <span class="lockup__glyph" aria-hidden="true"></span>
+      <svg class="lockup__mark" aria-hidden="true"><use href="#i-mark"/></svg>
       <span class="lockup__word">SinLens</span>
     </a>
     <nav class="nav__links" aria-label="Sections">
@@ -116,7 +131,7 @@
         Read Sinhala<br><span class="grad">off the page.</span>
       </h1>
       <p class="hero__sub reveal" style="--i:2">
-        Printed documents and handwritten notes — a photo, a scan, or a PDF —
+        Printed documents and handwritten notes – a photo, a scan, or a PDF –
         turned into selectable Unicode text.
       </p>
       <div class="hero__cta reveal" style="--i:3">
@@ -162,7 +177,7 @@
 
   <!-- Charset marquee: the actual alphabet the model can output. -->
   <section class="marquee" aria-labelledby="marqueeTitle">
-    <h2 class="marquee__title" id="marqueeTitle">The 76 Sinhala characters SinLens can output</h2>
+    <h2 class="marquee__title" id="marqueeTitle">The 76 Sinhala characters and diacritics SinLens can output</h2>
     <div class="marquee__row" aria-hidden="true">
       <div class="marquee__track">
         {% for pass in range(2) %}{% for ch in charset %}<span>{{ ch }}</span>{% endfor %}{% endfor %}
@@ -406,7 +421,7 @@
     <div class="shell foot__inner">
       <div>
         <a class="lockup" href="#top">
-          <span class="lockup__glyph" aria-hidden="true"></span>
+          <svg class="lockup__mark" aria-hidden="true"><use href="#i-mark"/></svg>
           <span class="lockup__word">SinLens</span>
         </a>
         <p class="foot__line">A final-year BSc research project on Sinhala document digitization.</p>

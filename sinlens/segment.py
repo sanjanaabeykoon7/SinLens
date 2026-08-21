@@ -436,15 +436,27 @@ def split_to_fit(crop, mask_crop, max_aspect=MAX_ASPECT, depth=0):
 
 # ------------------------------------------------------------- public API ---
 
-def segment_page(img, do_deskew=True, pad=5):
-    """Page image -> PageLayout with line boxes on the (deskewed) page."""
+def segment_page(img, do_deskew=True, pad=5, refine=True, refine_threshold=0.15):
+    """Page image -> PageLayout with line boxes on the (deskewed) page.
+
+    Deskewing runs twice when `refine` is set: a global projection search, then
+    a correction measured from the long lines the first pass found. The second
+    pass is what makes short-line pages work -- see `residual_skew`.
+    """
+    angle = 0.0
     if do_deskew:
         img, angle = deskew(img)
-    else:
-        angle = 0.0
 
     mask = binarize(to_gray(img))
     boxes = detect_lines(mask)
+
+    if do_deskew and refine and boxes:
+        extra = residual_skew(mask, boxes)
+        if refine_threshold < abs(extra) <= SKEW_RANGE_DEG:
+            img = rotate(img, extra)
+            angle += extra
+            mask = binarize(to_gray(img))
+            boxes = detect_lines(mask)
 
     page_h, page_w = mask.shape
     for b in boxes:

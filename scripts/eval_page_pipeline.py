@@ -122,8 +122,11 @@ def main():
     rng = random.Random(args.seed)
     rng.shuffle(pool)
 
-    oracle_pred, oracle_ref = [], []
-    page_pred, page_ref = [], []
+    # All three variants are scored page-by-page against the same reference so
+    # the denominators match. Scoring the oracle per line and the pipeline per
+    # page would silently compare different totals -- newlines count as
+    # characters -- and make the pipeline look better than it is.
+    oracle_pred, oracle_split_pred, page_pred, refs = [], [], [], []
     detected, expected, matched, skews = 0, 0, 0, []
 
     for p in range(args.pages):

@@ -113,6 +113,10 @@ def recognize_page(recognizer, img, do_deskew=True, batch_size=16):
 # take up half of it.
 PAGE_LINE_HEIGHT_FRAC = 0.4
 
+# Tallest detected line, as a multiple of the median, still consistent with a
+# page. Generous: ascenders and descenders make real lines uneven.
+PAGE_LINE_HEIGHT_CONSISTENCY = 3.0
+
 
 def looks_like_page(layout, img):
     """Is this upload a document page, or an already-cropped single line?
@@ -127,8 +131,16 @@ def looks_like_page(layout, img):
     if len(layout.lines) < 2:
         return False
     height = layout.image.size[1]
-    median_h = sorted(b.h for b in layout.lines)[len(layout.lines) // 2]
-    return median_h <= PAGE_LINE_HEIGHT_FRAC * height
+    heights = sorted(b.h for b in layout.lines)
+    median_h = heights[len(heights) // 2]
+    if median_h > PAGE_LINE_HEIGHT_FRAC * height:
+        return False
+    # Lines on a real page are all about as tall as each other. When one band
+    # towers over the median, the small ones are specks or diacritic strips and
+    # the tall one is the actual single line of text -- the shape that made
+    # image_1246 (2879x385, bands of 21/21/26/201/25 px) route to the page path
+    # and cost 2.8 CER points on its own.
+    return heights[-1] <= PAGE_LINE_HEIGHT_CONSISTENCY * median_h
 
 
 def recognize_auto(recognizer, img, batch_size=16):

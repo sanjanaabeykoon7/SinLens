@@ -125,10 +125,23 @@ def estimate_skew(gray, limit=SKEW_RANGE_DEG):
     if ink.max() > 0:
         ink /= ink.max()
 
+    # Crop to the ink, then pad by more than any rotation in range can push out.
+    # Both steps matter: wide white margins flatten the variance signal, and
+    # rotating in a fixed-size frame shears content off the corners, so the
+    # amount of ink being scored changes with the angle and the search drifts
+    # toward whichever angle happens to discard the least.
+    ys, xs = np.nonzero(ink > 0.25)
+    if len(ys) < 50:
+        return 0.0
+    ink = ink[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    h, w = ink.shape
+    pad = int(np.ceil(max(h, w) * math.sin(math.radians(limit)))) + 2
+    ink = cv2.copyMakeBorder(ink, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0.0)
+
     def score(angle):
-        h, w = ink.shape
-        m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
-        rot = cv2.warpAffine(ink, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=0.0)
+        ih, iw = ink.shape
+        m = cv2.getRotationMatrix2D((iw / 2, ih / 2), angle, 1.0)
+        rot = cv2.warpAffine(ink, m, (iw, ih), flags=cv2.INTER_LINEAR, borderValue=0.0)
         return float(np.var(rot.sum(axis=1)))
 
     coarse = max(np.arange(-limit, limit + 0.5, 1.0), key=score)

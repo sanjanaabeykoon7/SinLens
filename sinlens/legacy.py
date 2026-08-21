@@ -1,3 +1,4 @@
+# safe to delete this file
 """The pre-refactor CRNN, frozen for compatibility. Do not build on this.
 
 `sinlens.model` deliberately departs from this architecture in four ways

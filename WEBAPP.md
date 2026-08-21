@@ -49,6 +49,8 @@ app/
     app.js            the scanner: upload, streaming progress, results
     particles.js      the hero field (ES module, imports Three.js)
     fonts.css         generated -- do not hand-edit
+    favicon.svg       the brand mark, standalone
+    favicon-32.png    fallback, rendered from favicon.svg
     fonts/            11 woff2 files
     vendor/           Three.js
 ```
@@ -75,6 +77,36 @@ Benchmarks · Footer.
   95.0% line-detection IoU, 128 classes. The benchmarks section carries the
   caveats from `CLAUDE.md` — a research site that hides them is worse, not
   better.
+
+## The brand mark
+
+The kombuva — Sinhala's ෙ vowel sign (U+0DD9) — redrawn as a monoline hook whose
+spiral eye reads as a lens. It replaced a rounded gradient square with two bars,
+which looked like a generic hamburger chip. **No container shape**: the mark is a
+stroke on the background, because at 26–30px the box is the part that reads as
+generic.
+
+One `<symbol id="i-mark">` in the sprite in `index.html`, used by both lockups
+(nav and footer) and duplicated as `static/favicon.svg`. `favicon-32.png` is
+rendered from that SVG with headless Chrome and
+`--default-background-color=00000000`; it exists only for anything that will not
+take an SVG icon.
+
+Three things about it that are easy to get wrong:
+
+- **`gradientUnits="userSpaceOnUse"`, not the default.** An
+  `objectBoundingBox` gradient renders *nothing* on a shape whose bounding box
+  is zero on either axis — a horizontal line, say — and it also rescales per
+  element, so two marks at different sizes would not match.
+- **The gradient's `var(--accent)` stops resolve against `:root`, not against
+  the element that uses the mark.** The gradient lives once in the sprite; the
+  `<use>` shadow tree does not carry custom properties back to it. So the mark
+  follows the theme globally, and a per-instance override has to be a `filter`
+  instead. That is exactly what the un-stuck nav needs: light mode darkens the
+  accents, which is correct on a light nav bar and in the footer, but the
+  un-stuck nav floats over the hero, and **the hero is always black**.
+- It survives 16px as a favicon only because the spiral is drawn open. Closing
+  the eye, or going past ~3.6 stroke width, fills it into a blob.
 
 ## Routes
 

@@ -160,15 +160,20 @@ button { font: inherit; color: inherit; }
 .nav:not(.is-stuck) .iconBtn { color: rgba(255,255,255,.72); border-color: rgba(255,255,255,.18); }
 
 .lockup { display: inline-flex; align-items: center; gap: .6rem; text-decoration: none; }
-.lockup__glyph {
-  width: 26px; height: 26px; border-radius: 8px; flex: none;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  position: relative;
-}
-.lockup__glyph::after {
-  content: ''; position: absolute; inset: 7px 7px auto 7px; height: 2px;
-  border-radius: 2px; background: var(--accent-ink); opacity: .85;
-  box-shadow: 0 5px 0 var(--accent-ink);
+/* The mark is a stroke drawing on the background, not a filled chip: at this
+   size a container square is the generic part, and the gradient already
+   carries the brand in both themes. Sized a little larger than the old chip
+   because the glyph does not fill its box. */
+.lockup__mark { width: 30px; height: 30px; flex: none; overflow: visible; }
+
+/* In light mode the accent tokens darken, which is right on a light nav bar
+   and in the footer -- but the un-stuck nav sits over the hero, and the hero
+   is always black. Lift the mark there, for the same reason the wordmark next
+   to it is forced white. A filter, not a token override: the gradient lives
+   once in the sprite and resolves its var()s against :root, so a custom
+   property set on this element would never reach its stops. */
+[data-theme="light"] .nav:not(.is-stuck) .lockup__mark {
+  filter: brightness(1.75) saturate(1.15);
 }
 .lockup__word {
   font-family: 'Sora', system-ui, sans-serif;
@@ -275,7 +280,7 @@ button { font: inherit; color: inherit; }
 .marquee__title {
   margin: 0 auto 2rem;
   width: min(1440px, 100% - 3rem);
-  font-size: .78rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase;
+  font-size: 1.1rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase;
   color: var(--text-faint);
 }
 .marquee__row {

@@ -224,7 +224,7 @@ def _profile_bands(mask, min_height):
     return [b for b in bands if b[1] - b[0] >= min_height]
 
 
-def detect_lines(mask, min_height_frac=0.008, min_ink_frac=0.0004):
+def detect_lines(mask, min_height_frac=0.004, min_ink_frac=0.08):
     """Detect text lines in an ink mask. Returns LineBox list, top to bottom.
 
     Two-stage on purpose. The row profile finds *where* lines are but clips the

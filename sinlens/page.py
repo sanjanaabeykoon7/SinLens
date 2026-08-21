@@ -4,6 +4,16 @@
 neither knows about the other. This module is the seam, and it is where the
 decisions about *text* rather than pixels live: what a line break means, what a
 paragraph break means, and what to do with a line the recogniser refused.
+
+One measured result shapes the whole design. Sending an already-cropped single
+line through the page pipeline makes it *worse* -- 22.76% CER direct vs 27.99%
+via segmentation, over 80 held-out test lines. Deskewing a lone line rotates it
+by its own baseline tilt, which the model was trained to tolerate; re-detecting
+its box trims the margins the model expects; and 4 of the 80 got split into two
+lines that were then read separately. So the entry point is `recognize_auto`,
+which segments first and takes the direct path when the page turns out to hold
+a single line. Uploads are not all pages, and treating them as if they were
+costs five CER points.
 """
 
 from dataclasses import dataclass
@@ -18,8 +28,14 @@ class PageResult:
     n_empty: int          # lines detected but decoded to nothing
     n_split: int          # lines that had to be cut to fit the input width
     skew_deg: float
+    single_line: bool = False
 
     def summary(self):
+        if self.single_line:
+            parts = ['single line']
+            if self.n_split:
+                parts.append(f'{self.n_split} split to fit')
+            return ', '.join(parts)
         parts = [f'{self.n_lines} lines', f'deskewed {self.skew_deg:+.1f}deg']
         if self.n_split:
             parts.append(f'{self.n_split} split to fit')
@@ -28,19 +44,29 @@ class PageResult:
         return ', '.join(parts)
 
 
-def recognize_page(recognizer, img, do_deskew=True, batch_size=16):
-    """Read a full page image. Returns a PageResult.
+def recognize_line(recognizer, img):
+    """Read one already-cropped line, splitting it if it is too wide to fit.
 
-    Every crop on the page goes through the recogniser in batches rather than
-    one at a time: a 30-line page is 30 forward passes of batch 1 otherwise,
-    and the per-call overhead dominates the actual compute.
+    The split is the only thing this adds over calling the recogniser directly,
+    and it matters: an over-wide line is otherwise refused outright and scores
+    100% error. On the page benchmark, splitting alone was worth 2.86 CER.
     """
-    layout = seg.segment_page(img, do_deskew=do_deskew)
+    mask = seg.binarize(seg.to_gray(img))
+    pieces = seg.split_to_fit(img, mask)
+    parts = recognizer.recognize_batch(pieces)
+    text = ' '.join(p for p in parts if p).strip()
+    return PageResult(text, 1, 0 if text else 1, len(pieces) - 1, 0.0, single_line=True)
+
+
+def recognize_layout(recognizer, layout, batch_size=16):
+    """Read every line of an already-segmented page."""
     per_line = seg.crop_lines(layout)
     if not per_line:
         return PageResult('', 0, 0, 0, layout.skew_deg)
 
-    # Flatten to one list so batching spans line boundaries, then regroup.
+    # Flatten to one list so batching spans line boundaries, then regroup: a
+    # 30-line page is otherwise 30 forward passes of batch 1, where the
+    # per-call overhead dominates the actual compute.
     flat, owner = [], []
     for i, (_, pieces) in enumerate(per_line):
         for piece in pieces:
@@ -75,10 +101,30 @@ def recognize_page(recognizer, img, do_deskew=True, batch_size=16):
     )
 
 
+def recognize_page(recognizer, img, do_deskew=True, batch_size=16):
+    """Read a full page image, always via segmentation."""
+    layout = seg.segment_page(img, do_deskew=do_deskew)
+    return recognize_layout(recognizer, layout, batch_size=batch_size)
+
+
+def recognize_auto(recognizer, img, batch_size=16):
+    """Read an upload without being told whether it is a line or a page.
+
+    Segments first and counts. One detected line means the upload was already a
+    crop, so it goes down the direct path on the *original* image -- not on the
+    deskewed, re-cropped version, which is what makes the page path lose
+    accuracy on single lines.
+    """
+    layout = seg.segment_page(img)
+    if len(layout.lines) <= 1:
+        return recognize_line(recognizer, img)
+    return recognize_layout(recognizer, layout, batch_size=batch_size)
+
+
 def recognize_pdf(recognizer, path, dpi=300, max_pages=None, **kwargs):
     """Read every page of a PDF. Returns (text, [PageResult per page])."""
     pages = seg.pdf_to_images(path, dpi=dpi, max_pages=max_pages)
-    results = [recognize_page(recognizer, page, **kwargs) for page in pages]
+    results = [recognize_page(recognizer, p, **kwargs) for p in pages]
 
     chunks = []
     for i, result in enumerate(results, 1):

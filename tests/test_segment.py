@@ -80,10 +80,11 @@ def test_short_lines_are_kept_not_filtered_as_noise():
     the page's other lines instead.
     """
     img, _ = make_page(n_lines=5, width=1600)
-    arr = np.array(img)
-    arr[-140:-80, 60:200] = 0        # one very short final line
+    arr = np.vstack([np.array(img), np.full((150, 1600), 255, np.uint8)])
+    arr[-100:-40, 60:200] = 0        # one very short final line, 140px wide
     layout = seg.segment_page(Image.fromarray(arr), do_deskew=False)
     assert len(layout.lines) == 6
+    assert layout.lines[-1].w < 200   # the short one survived as its own line
 
 
 def test_a_diacritic_strip_does_not_become_its_own_line():

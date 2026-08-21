@@ -178,18 +178,26 @@ def main():
             seg.render_boxes(seg.segment_page(skewed_img)).save(
                 os.path.join(args.dump, f'page{p + 1:02d}_deskewed.png'))
 
-    if not oracle_ref:
+    if not refs:
         sys.exit('not enough test lines to build a page')
 
-    print('\n' + '=' * 62)
+    oracle = 100 * decode.cer(oracle_pred, refs)
+    oracle_split = 100 * decode.cer(oracle_split_pred, refs)
+    full = 100 * decode.cer(page_pred, refs)
+
+    print('\n' + '=' * 64)
     print(f'lines detected        : {detected} / {expected} true')
     print(f'matched at IoU > 0.5  : {matched} / {expected} '
           f'({100 * matched / expected:.1f}%)')
-    print(f'mean |residual skew|  : {np.mean(np.abs(skews)):.2f} deg')
+    print(f'mean |residual skew|  : {np.mean(np.abs(skews)):.2f} deg  '
+          f'(max {np.max(np.abs(skews)):.2f})')
     print()
-    print(f'oracle CER (true crops)   : {100 * decode.cer(oracle_pred, oracle_ref):.2f}%')
-    print(f'page CER (full pipeline)  : {100 * decode.cer(page_pred, page_ref):.2f}%')
-    print('=' * 62)
+    print(f'  CER, true boxes             : {oracle:6.2f}%   <- recognition alone')
+    print(f'  CER, true boxes + splitter  : {oracle_split:6.2f}%   '
+          f'({oracle_split - oracle:+.2f} from splitting over-wide lines)')
+    print(f'  CER, full page pipeline     : {full:6.2f}%   '
+          f'({full - oracle_split:+.2f} from detection + deskew)')
+    print('=' * 64)
     print('\nSynthetic pages: clean background, no ruled lines, no touching\n'
           'lines. Easier than real scans -- report as a pipeline check.')
 

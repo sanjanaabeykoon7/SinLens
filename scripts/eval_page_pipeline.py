@@ -138,15 +138,22 @@ def main():
         flat_img, texts, true_boxes = build_page(chunk, rng, skew=0.0)
         skewed_img = seg.rotate(flat_img, -skew)
 
-        # --- oracle: perfect segmentation, so this is pure recognition ---
+        # --- oracle: perfect line boxes, so this is pure recognition ---
         crops = [Image.open(path).convert('L') for path, _ in chunk]
-        oracle_pred.extend(recognizer.recognize_batch(crops))
-        oracle_ref.extend(texts)
+        oracle_pred.append('\n'.join(recognizer.recognize_batch(crops)))
+
+        # --- oracle + splitter: perfect boxes, but over-wide lines get cut ---
+        split_lines = []
+        for crop in crops:
+            mask = seg.binarize(seg.to_gray(crop))
+            pieces = seg.split_to_fit(crop, mask)
+            split_lines.append(' '.join(p for p in recognizer.recognize_batch(pieces) if p))
+        oracle_split_pred.append('\n'.join(split_lines))
 
         # --- full pipeline, on the skewed page ---
         result = page.recognize_page(recognizer, skewed_img)
         page_pred.append(result.text.replace('\n\n', '\n'))
-        page_ref.append('\n'.join(texts))
+        refs.append('\n'.join(texts))
         # Deskew must undo the applied rotation, so the ideal estimate is +skew.
         skews.append(result.skew_deg - skew)
 

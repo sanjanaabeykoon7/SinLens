@@ -29,6 +29,10 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 HW_CHECKPOINT_DIR = os.path.join(os.path.dirname(__file__), '..', 'output',
                                  'checkpoints', 'handwritten')
 
+# A handwritten page is ~30 CRNN forward passes and runs on CPU here, so a long
+# PDF would hold the request open for minutes. Cap it and say so in the UI.
+MAX_PDF_PAGES = int(os.environ.get('SINLENS_MAX_PDF_PAGES', '20'))
+
 _recognizer = None
 
 
@@ -54,6 +58,48 @@ def load_handwritten_model():
 
 def run_handwritten_ocr(pil_img):
     return load_handwritten_model().recognize(pil_img)
+
+
+# ---------- Handwritten: full page and PDF ----------
+# Layout analysis (deskew, line detection, over-wide line splitting) lives in
+# `sinlens.segment`; `sinlens.page` joins it to the recogniser. See the note in
+# sinlens/page.py on why an already-cropped line must NOT be routed through
+# segmentation -- it measured five CER points worse.
+
+def extract_handwritten_from_image(filepath, layout_mode='auto'):
+    """Read a handwritten image: a cropped line, a full page, or let it decide."""
+    from sinlens import page as hw_page
+
+    recognizer = load_handwritten_model()
+    if getattr(recognizer, 'format', None) != 'current':
+        # The legacy checkpoint predates the page pipeline and truncates rather
+        # than refusing, so segmentation would compound its errors.
+        with Image.open(filepath) as pil_img:
+            return run_handwritten_ocr(pil_img.copy()), 1, 'single line (legacy model)'
+
+    with Image.open(filepath) as img:
+        pil_img = img.copy()
+
+    if layout_mode == 'line':
+        result = hw_page.recognize_line(recognizer, pil_img)
+    elif layout_mode == 'page':
+        result = hw_page.recognize_page(recognizer, pil_img)
+    else:
+        result = hw_page.recognize_auto(recognizer, pil_img)
+    return result.text, 1, result.summary()
+
+
+def extract_handwritten_from_pdf(filepath, max_pages=MAX_PDF_PAGES):
+    from sinlens import page as hw_page
+
+    recognizer = load_handwritten_model()
+    if getattr(recognizer, 'format', None) != 'current':
+        raise RuntimeError('Handwritten PDF support needs the current model '
+                           'checkpoint; only the legacy one was found.')
+
+    text, results = hw_page.recognize_pdf(recognizer, filepath, max_pages=max_pages)
+    lines = sum(r.n_lines for r in results)
+    return text, len(results), f'{len(results)} pages, {lines} lines'
 
 
 # ---------- Printed model (Tesseract) functions ----------
@@ -106,17 +152,12 @@ def extract_printed_from_pdf(filepath):
     return '\n\n'.join(all_text), total_pages
 
 
-def extract_handwritten_from_image(filepath):
-    with Image.open(filepath) as pil_img:
-        text = run_handwritten_ocr(pil_img.copy())
-    return text, 1
-
-
 def handwritten_line_too_wide(filepath):
-    """True if the image is too elongated to fit the model's fixed input width.
+    """True if the image is too elongated even after the splitter has tried.
 
-    The recognizer refuses these rather than transcribing a truncated crop, so
-    the UI needs to say why instead of reporting 'no text detected'.
+    Over-wide lines are now cut at their word gaps rather than refused, so this
+    only fires for genuinely degenerate input -- a crop with no whitespace to
+    cut at. The UI needs to say why instead of reporting 'no text detected'.
     """
     from sinlens.preprocess import IMG_HEIGHT, MAX_WIDTH
 
@@ -139,18 +180,25 @@ def extract():
         return jsonify({'error': 'No file was uploaded.'}), 400
 
     mode = request.form.get('mode', 'printed')
+    layout_mode = request.form.get('layout', 'auto')
+    if layout_mode not in ('auto', 'line', 'page'):
+        layout_mode = 'auto'
+
     file = request.files['image']
     filename = file.filename.lower()
     unique_name = f"{uuid.uuid4().hex}_{file.filename}"
     filepath = os.path.join(UPLOAD_FOLDER, unique_name)
     file.save(filepath)
 
+    detail = ''
     try:
         if mode == 'handwritten':
             if filename.endswith('.pdf'):
-                return jsonify({'error': 'Handwritten mode currently supports single-line images only, not PDFs.'}), 400
-            text, pages = extract_handwritten_from_image(filepath)
-            file_type = 'image'
+                text, pages, detail = extract_handwritten_from_pdf(filepath)
+                file_type = 'pdf'
+            else:
+                text, pages, detail = extract_handwritten_from_image(filepath, layout_mode)
+                file_type = 'image'
         else:
             if filename.endswith('.pdf'):
                 text, pages = extract_printed_from_pdf(filepath)
@@ -161,11 +209,13 @@ def extract():
 
         if not text:
             if mode == 'handwritten' and handwritten_line_too_wide(filepath):
-                return jsonify({'error': 'This line is too long for handwritten mode. '
-                                         'Crop it into shorter segments and try again.'}), 200
+                return jsonify({'error': 'This line is too long to read even after '
+                                         'splitting it at the word gaps. Crop it into '
+                                         'shorter segments and try again.'}), 200
             return jsonify({'error': 'No Sinhala text could be detected in this file.'}), 200
 
-        return jsonify({'text': text, 'file_type': file_type, 'pages': pages, 'mode': mode})
+        return jsonify({'text': text, 'file_type': file_type, 'pages': pages,
+                        'mode': mode, 'detail': detail})
 
     except Exception as e:
         return jsonify({'error': f'Processing failed: {str(e)}'}), 500

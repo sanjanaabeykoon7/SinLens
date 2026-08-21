@@ -320,7 +320,32 @@ def detect_lines(mask, min_height_frac=0.004, min_ink_frac=0.08):
         boxes.append(LineBox(x0, y0, x1 - x0, y1 - y0))
 
     boxes.sort(key=lambda b: (b.y, b.x))
-    return _mark_paragraphs(boxes)
+    return _mark_paragraphs(_merge_overlapping(boxes))
+
+
+def _merge_overlapping(boxes, overlap_frac=0.35):
+    """Merge consecutive boxes that share most of their vertical extent.
+
+    The row profile splits one text line into two bands whenever the writer's
+    diacritics sit in a distinct horizontal strip above the body -- which in
+    Sinhala is common, and which produced 53 detections for 48 real lines. Two
+    boxes that overlap vertically are one line, not two, whatever the profile
+    said, so this reconciles them after the components have fixed the extents.
+    """
+    if not boxes:
+        return boxes
+    merged = [boxes[0]]
+    for b in boxes[1:]:
+        prev = merged[-1]
+        overlap = min(prev.y + prev.h, b.y + b.h) - max(prev.y, b.y)
+        if overlap > overlap_frac * min(prev.h, b.h):
+            x0, y0 = min(prev.x, b.x), min(prev.y, b.y)
+            x1 = max(prev.x + prev.w, b.x + b.w)
+            y1 = max(prev.y + prev.h, b.y + b.h)
+            merged[-1] = LineBox(x0, y0, x1 - x0, y1 - y0)
+        else:
+            merged.append(b)
+    return merged
 
 
 def _mark_paragraphs(boxes, factor=1.6):

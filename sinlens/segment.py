@@ -89,8 +89,13 @@ def pdf_to_images(path, dpi=300, max_pages=None):
         out = []
         for i in pages:
             mat = fitz.Matrix(dpi / 72, dpi / 72)
-            pix = doc[i].get_pixmap(matrix=mat, colorspace=fitz.csRGB)
-            out.append(Image.frombytes('RGB', (pix.width, pix.height), pix.samples))
+            pix = doc[i].get_pixmap(matrix=mat, colorspace=fitz.csRGB, alpha=False)
+            # pix.n is the channel count; asking for csRGB without alpha gives 3,
+            # but a page with a transparency group has been known to return 4,
+            # and frombytes with the wrong mode silently produces a sheared image.
+            mode = 'RGBA' if pix.n == 4 else 'RGB'
+            out.append(Image.frombytes(mode, (pix.width, pix.height), pix.samples)
+                       .convert('RGB'))
         return out
     finally:
         doc.close()

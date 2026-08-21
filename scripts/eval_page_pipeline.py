@@ -1,0 +1,168 @@
+"""Measure the page pipeline by building pages out of held-out test lines.
+
+There is no full-page handwritten ground truth in this project -- the dataset is
+pre-cropped lines -- so segmentation cannot be evaluated directly on real pages.
+What it *can* be evaluated on is pages assembled from lines whose transcription
+and true box are both known. Then two numbers separate the two failure modes:
+
+    oracle CER   feed the true line crops straight to the recogniser
+    page CER     feed the whole page through deskew -> detect -> split -> read
+
+The gap between them is the cost of segmentation, isolated from recognition.
+An oracle CER near the 26.83% line-level result confirms the harness is sane.
+
+Honest limits, which belong in the write-up next to any number this prints:
+synthetic pages have a uniform white background, no ruled lines, no show-through
+from the reverse side, no touching ascenders between lines, and a single known
+skew angle. They are strictly easier than a phone photo of a real page. Treat
+this as a regression test for the pipeline, not as a claim about field accuracy.
+
+Usage:
+    python scripts/eval_page_pipeline.py --pages 12 --lines-per-page 10
+"""
+
+import argparse
+import csv
+import os
+import random
+import sys
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
+from sinlens import decode, page, segment as seg   # noqa: E402
+
+REPO = os.path.join(os.path.dirname(__file__), '..')
+TEST_LABELS = os.path.join(REPO, 'data/test/hw_labels.csv')
+TEST_IMAGES = os.path.join(REPO, 'data/test/handwritten')
+CHECKPOINTS = os.path.join(REPO, 'output/checkpoints/handwritten')
+
+
+def load_test_lines():
+    with open(TEST_LABELS, encoding='utf-8') as f:
+        rows = [(r['file_name'], r['text']) for r in csv.DictReader(f)]
+    out = []
+    for name, text in rows:
+        path = os.path.join(TEST_IMAGES, name + '.png')
+        if os.path.exists(path) and text.strip():
+            out.append((path, text.strip()))
+    return out
+
+
+def build_page(lines, rng, margin=90, gap=46, para_every=4, skew=0.0):
+    """Compose real line crops onto a blank page. Returns (image, texts, boxes).
+
+    Line images keep their native size, so the aspect-ratio distribution the
+    splitter sees is the real one rather than something this script invented.
+    """
+    crops = [Image.open(p).convert('L') for p, _ in lines]
+    texts = [t for _, t in lines]
+
+    width = max(c.width for c in crops) + 2 * margin
+    gaps, y = [], margin
+    for i, crop in enumerate(crops):
+        para = i > 0 and i % para_every == 0
+        y += (gap * 2 if para else gap) if i else 0
+        gaps.append((y, para))
+        y += crop.height
+    height = y + margin
+
+    canvas = Image.new('L', (width, height), 255)
+    boxes = []
+    for crop, (top, para) in zip(crops, gaps):
+        x = margin + rng.randint(0, 40)          # ragged left edge, as in life
+        canvas.paste(crop, (x, top))
+        boxes.append(seg.LineBox(x, top, crop.width, crop.height, para_break=para))
+
+    if skew:
+        canvas = seg.rotate(canvas, -skew)       # rotate in; deskew undoes it
+    return canvas, texts, boxes
+
+
+def iou(a, b):
+    ax0, ay0, ax1, ay1 = a.box
+    bx0, by0, bx1, by1 = b.box
+    ix = max(0, min(ax1, bx1) - max(ax0, bx0))
+    iy = max(0, min(ay1, by1) - max(ay0, by0))
+    inter = ix * iy
+    union = a.w * a.h + b.w * b.h - inter
+    return inter / union if union else 0.0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--pages', type=int, default=12)
+    ap.add_argument('--lines-per-page', type=int, default=10)
+    ap.add_argument('--skew', type=float, default=1.5,
+                    help='degrees of skew to apply; deskew must remove it')
+    ap.add_argument('--seed', type=int, default=1337)
+    ap.add_argument('--dump', default='', help='directory for box overlays')
+    args = ap.parse_args()
+
+    from sinlens import infer
+    recognizer = infer.load_best_available(CHECKPOINTS)
+    if recognizer is None:
+        sys.exit(f'no handwritten checkpoint in {CHECKPOINTS}')
+    print(f'recogniser format: {recognizer.format}\n')
+
+    pool = load_test_lines()
+    rng = random.Random(args.seed)
+    rng.shuffle(pool)
+
+    oracle_pred, oracle_ref = [], []
+    page_pred, page_ref = [], []
+    detected, expected, matched, skews = 0, 0, 0, []
+
+    for p in range(args.pages):
+        start = p * args.lines_per_page
+        chunk = pool[start:start + args.lines_per_page]
+        if len(chunk) < args.lines_per_page:
+            break
+        skew = args.skew * (1 if p % 2 == 0 else -1)
+        img, texts, true_boxes = build_page(chunk, rng, skew=skew)
+
+        # --- oracle: perfect segmentation, so this is pure recognition ---
+        crops = [Image.open(path).convert('L') for path, _ in chunk]
+        oracle_pred.extend(recognizer.recognize_batch(crops))
+        oracle_ref.extend(texts)
+
+        # --- full pipeline ---
+        result = page.recognize_page(recognizer, img)
+        page_pred.append(result.text.replace('\n\n', '\n'))
+        page_ref.append('\n'.join(texts))
+        skews.append(result.skew_deg)
+
+        layout = seg.segment_page(img)
+        expected += len(true_boxes)
+        detected += len(layout.lines)
+        for tb in true_boxes:
+            if any(iou(tb, db) > 0.5 for db in layout.lines):
+                matched += 1
+
+        print(f'page {p + 1:2d}  skew applied {skew:+.1f} corrected '
+              f'{result.skew_deg:+.1f}  {result.summary()}')
+
+        if args.dump:
+            os.makedirs(args.dump, exist_ok=True)
+            seg.render_boxes(layout).save(os.path.join(args.dump, f'page{p + 1:02d}.png'))
+
+    if not oracle_ref:
+        sys.exit('not enough test lines to build a page')
+
+    print('\n' + '=' * 62)
+    print(f'lines detected        : {detected} / {expected} true')
+    print(f'matched at IoU > 0.5  : {matched} / {expected} '
+          f'({100 * matched / expected:.1f}%)')
+    print(f'mean |residual skew|  : {np.mean(np.abs(skews)):.2f} deg')
+    print()
+    print(f'oracle CER (true crops)   : {100 * decode.cer(oracle_pred, oracle_ref):.2f}%')
+    print(f'page CER (full pipeline)  : {100 * decode.cer(page_pred, page_ref):.2f}%')
+    print('=' * 62)
+    print('\nSynthetic pages: clean background, no ruled lines, no touching\n'
+          'lines. Easier than real scans -- report as a pipeline check.')
+
+
+if __name__ == '__main__':
+    main()

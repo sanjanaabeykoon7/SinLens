@@ -323,7 +323,7 @@ def detect_lines(mask, min_height_frac=0.004, min_ink_frac=0.08):
     return _mark_paragraphs(_merge_overlapping(boxes))
 
 
-def _merge_overlapping(boxes, overlap_frac=0.2, thin_frac=0.55, near_frac=0.6):
+def _merge_overlapping(boxes, overlap_frac=0.2, thin_frac=0.55, near_frac=0.15):
     """Reunite bands that the row profile split out of a single text line.
 
     Sinhala stacks vowel signs well above and below the body of the line, and
@@ -338,9 +338,14 @@ def _merge_overlapping(boxes, overlap_frac=0.2, thin_frac=0.55, near_frac=0.6):
       a diacritic strip and its body were mostly *negative*; or
     * one is much thinner than the other and sits right against it. A diacritic
       strip is a quarter the height of the body it belongs to, whereas two real
-      text lines are about as tall as each other. That height ratio is what
-      keeps this from merging genuinely adjacent lines on a tightly written
-      page, where a plain distance threshold would.
+      text lines are about as tall as each other.
+
+    Both conditions are needed, and `near_frac` has to stay small. Line boxes
+    are cropped to their ink, so a line of short glyphs is genuinely half the
+    height of one with ascenders, and the thinness test alone fires between two
+    real neighbours. At `near_frac=0.6` that chained across whole pages and
+    collapsed 8 lines into 2. Measured diacritic gaps are negative or a couple
+    of pixels; real line gaps run about half a line height. 0.15 sits between.
     """
     if not boxes:
         return boxes

@@ -44,13 +44,14 @@ class PageResult:
         return ', '.join(parts)
 
 
-def recognize_line(recognizer, img):
+def recognize_line(recognizer, img, on_progress=None):
     """Read one already-cropped line, splitting it if it is too wide to fit.
 
     The split is the only thing this adds over calling the recogniser directly,
     and it matters: an over-wide line is otherwise refused outright and scores
     100% error. On the page benchmark, splitting alone was worth 2.86 CER.
     """
+    _report(on_progress, 'reading', 0, 1)
     mask = seg.binarize(seg.to_gray(img))
     pieces = seg.split_to_fit(img, mask)
     parts = recognizer.recognize_batch(pieces)
@@ -58,8 +59,27 @@ def recognize_line(recognizer, img):
     return PageResult(text, 1, 0 if text else 1, len(pieces) - 1, 0.0, single_line=True)
 
 
-def recognize_layout(recognizer, layout, batch_size=16):
-    """Read every line of an already-segmented page."""
+def _report(on_progress, stage, done=0, total=0):
+    """Call a progress callback, if one was given, without letting it break OCR.
+
+    Progress reporting is a UI concern. A callback that raises -- a closed
+    client connection, most likely -- must not take the recognition down with
+    it, because the caller may still want the finished text.
+    """
+    if on_progress is None:
+        return
+    try:
+        on_progress(stage, done, total)
+    except Exception:
+        pass
+
+
+def recognize_layout(recognizer, layout, batch_size=16, on_progress=None):
+    """Read every line of an already-segmented page.
+
+    `on_progress(stage, done, total)` is optional and purely observational; when
+    it is None this behaves exactly as it did before.
+    """
     per_line = seg.crop_lines(layout)
     if not per_line:
         return PageResult('', 0, 0, 0, layout.skew_deg)
@@ -73,9 +93,15 @@ def recognize_layout(recognizer, layout, batch_size=16):
             flat.append(piece)
             owner.append(i)
 
+    _report(on_progress, 'reading', 0, len(per_line))
+
     texts = []
     for start in range(0, len(flat), batch_size):
         texts.extend(recognizer.recognize_batch(flat[start:start + batch_size]))
+        # `owner` maps pieces back to lines, so this counts finished *lines*,
+        # which is what the UI shows -- not pieces, which the user never sees.
+        done = owner[min(len(texts), len(owner) - 1)] + 1 if texts else 0
+        _report(on_progress, 'reading', min(done, len(per_line)), len(per_line))
 
     grouped = [[] for _ in per_line]
     for owner_idx, text in zip(owner, texts):
@@ -101,10 +127,13 @@ def recognize_layout(recognizer, layout, batch_size=16):
     )
 
 
-def recognize_page(recognizer, img, do_deskew=True, batch_size=16):
+def recognize_page(recognizer, img, do_deskew=True, batch_size=16, on_progress=None):
     """Read a full page image, always via segmentation."""
+    _report(on_progress, 'segmenting')
     layout = seg.segment_page(img, do_deskew=do_deskew)
-    return recognize_layout(recognizer, layout, batch_size=batch_size)
+    _report(on_progress, 'detected', 0, len(layout.lines))
+    return recognize_layout(recognizer, layout, batch_size=batch_size,
+                            on_progress=on_progress)
 
 
 # A detected line taller than this fraction of the image is evidence the image
@@ -143,23 +172,36 @@ def looks_like_page(layout, img):
     return heights[-1] <= PAGE_LINE_HEIGHT_CONSISTENCY * median_h
 
 
-def recognize_auto(recognizer, img, batch_size=16):
+def recognize_auto(recognizer, img, batch_size=16, on_progress=None):
     """Read an upload without being told whether it is a line or a page.
 
     Segments first, then decides. A single line goes down the direct path on
     the *original* image -- not the deskewed, re-cropped one, which is what
     costs accuracy on lines that were already cropped.
     """
+    _report(on_progress, 'segmenting')
     layout = seg.segment_page(img)
     if not looks_like_page(layout, img):
-        return recognize_line(recognizer, img)
-    return recognize_layout(recognizer, layout, batch_size=batch_size)
+        return recognize_line(recognizer, img, on_progress=on_progress)
+    _report(on_progress, 'detected', 0, len(layout.lines))
+    return recognize_layout(recognizer, layout, batch_size=batch_size,
+                            on_progress=on_progress)
 
 
-def recognize_pdf(recognizer, path, dpi=300, max_pages=None, **kwargs):
+def recognize_pdf(recognizer, path, dpi=300, max_pages=None, on_progress=None,
+                  **kwargs):
     """Read every page of a PDF. Returns (text, [PageResult per page])."""
+    _report(on_progress, 'rendering')
     pages = seg.pdf_to_images(path, dpi=dpi, max_pages=max_pages)
-    results = [recognize_page(recognizer, p, **kwargs) for p in pages]
+
+    results = []
+    for i, image in enumerate(pages, 1):
+        # One 3-argument contract everywhere. A 'page' event says which page is
+        # starting; the line events that follow belong to it, and the caller
+        # composes the wording. No signature sniffing.
+        _report(on_progress, 'page', i, len(pages))
+        results.append(recognize_page(recognizer, image,
+                                      on_progress=on_progress, **kwargs))
 
     chunks = []
     for i, result in enumerate(results, 1):

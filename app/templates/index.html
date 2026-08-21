@@ -4,156 +4,425 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="SinLens — Sinhala OCR for printed documents and handwritten notes.">
+<meta name="color-scheme" content="dark light">
 <title>SinLens — Sinhala OCR</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,400;0,500;0,600;1,400;1,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Sinhala:wght@400;500;600&display=swap" rel="stylesheet">
+<!-- Fonts are self-hosted (scripts/vendor_fonts.py). The app must work with no
+     internet at all, and offline a Google Fonts link left Sinhala text relying
+     on the OS happening to ship a Sinhala face. -->
+<link rel="preload" href="{{ url_for('static', filename='fonts/NotoSansSinhala-sinhala-8.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ url_for('static', filename='fonts.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <script>
-  // Set the theme before first paint so the page never flashes the wrong one.
+  // Applied before first paint so the page never flashes the wrong theme.
   try {
     var t = localStorage.getItem('sinlens-theme');
-    if (t) document.documentElement.setAttribute('data-theme', t);
-  } catch (e) {}
+    document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
 </script>
 </head>
 <body>
 
-<div class="backdrop" aria-hidden="true"></div>
+<!-- Icon sprite. Authored here rather than pulled from a library so the set
+     stays consistent and the page needs no extra request. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 16.5V4.5M12 4.5 7.5 9M12 4.5 16.5 9"/><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/>
+    </symbol>
+    <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>
+    </symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/>
+    </symbol>
+    <symbol id="i-type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 6.5V5h14v1.5M12 5v14M9.5 19h5"/>
+    </symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>
+    </symbol>
+    <symbol id="i-split" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v18"/><path d="M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4"/>
+    </symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 12c2.5-6 4.5 6 7 0s4.5 6 7 0 4.5 6 6 0"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 4v11M12 15l-4-4M12 15l4-4"/><path d="M4 17v1.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V17"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5 12.5 4.5 4.5L19 7.5"/>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.3v.4"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z"/>
+    </symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 5v14M12 19l-5.5-5.5M12 19l5.5-5.5"/>
+    </symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 12h14M14 7l5 5-5 5"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8 8 0 1 0-.6 4"/><path d="M20 4.5V11h-6.5"/>
+    </symbol>
+  </defs>
+</svg>
 
-<header class="topbar">
-  <div class="topbar__inner">
-    <a class="brand" href="/">
-      <svg class="brand__lens" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="10.5" cy="10.5" r="7" stroke="currentColor" stroke-width="1.7"/>
-        <path d="M15.8 15.8L21 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-        <path d="M7 9.2h7M7 12h4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".75"/>
-      </svg>
-      <span class="brand__mark">SinLens</span>
+<a class="skip" href="#studio">Skip to the scanner</a>
+
+<header class="nav" id="nav">
+  <div class="nav__inner shell">
+    <a class="lockup" href="#top">
+      <span class="lockup__glyph" aria-hidden="true"></span>
+      <span class="lockup__word">SinLens</span>
     </a>
-    <div class="topbar__right">
-      <span class="topbar__tag" lang="si">සිංහල OCR</span>
+    <nav class="nav__links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#benchmarks">Benchmarks</a>
+    </nav>
+    <div class="nav__actions">
       <button class="iconBtn" id="themeBtn" type="button" aria-label="Switch colour theme">
-        <svg class="iconBtn__sun" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.7"/>
-          <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"
-                stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-        </svg>
-        <svg class="iconBtn__moon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M20 14.2A8.2 8.2 0 019.8 4a8.4 8.4 0 102.4 16.4 8.4 8.4 0 007.8-6.2z"
-                stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-        </svg>
+        <svg class="only-dark" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="only-light" aria-hidden="true"><use href="#i-moon"/></svg>
       </button>
+      <a class="btn btn--primary" href="#studio" data-scroll>Try SinLens</a>
     </div>
   </div>
 </header>
 
-<main class="page">
+<main id="top">
 
-  <section class="hero">
-    <h1 class="hero__title">Read Sinhala <em>off the page.</em></h1>
-    <p class="hero__sub">
-      Printed documents and handwritten notes — a photo, a scan, or a PDF —
-      turned into selectable Unicode text.
-    </p>
-    <ul class="stats">
-      <li><b>9.99%</b><span>printed CER</span></li>
-      <li><b>26.83%</b><span>handwritten CER</span></li>
-      <li><b>128</b><span>character classes</span></li>
-    </ul>
+  <!-- Hero. Always dark, in both themes: the particle field only reads on black. -->
+  <section class="hero forceDark" id="hero">
+    <canvas class="hero__canvas" id="heroCanvas" aria-hidden="true"></canvas>
+    <div class="hero__aurora" aria-hidden="true"></div>
+    <div class="hero__veil" aria-hidden="true"></div>
+
+    <div class="hero__body shell">
+      <p class="eyebrow reveal">
+        <span class="eyebrow__dot" aria-hidden="true"></span>
+        Sinhala optical character recognition
+      </p>
+      <h1 class="hero__title reveal" style="--i:1">
+        Read Sinhala<br><span class="grad">off the page.</span>
+      </h1>
+      <p class="hero__sub reveal" style="--i:2">
+        Printed documents and handwritten notes — a photo, a scan, or a PDF —
+        turned into selectable Unicode text.
+      </p>
+      <div class="hero__cta reveal" style="--i:3">
+        <a class="btn btn--primary btn--lg" href="#studio" data-scroll>
+          Try SinLens <svg aria-hidden="true"><use href="#i-arrow-right"/></svg>
+        </a>
+        <a class="btn btn--ghost btn--lg" href="#how" data-scroll>How it works</a>
+      </div>
+    </div>
+
+    <a class="hero__cue" href="#metrics" data-scroll aria-label="Scroll down">
+      <svg aria-hidden="true"><use href="#i-arrow-down"/></svg>
+    </a>
   </section>
 
-  <section class="card" id="card">
-
-    <div class="modeToggle" id="modeToggle" role="tablist" aria-label="Text type">
-      <button class="modeBtn modeBtn--active" data-mode="printed" id="modeBtnPrinted"
-              role="tab" aria-selected="true" type="button">
-        <span class="modeBtn__name">Printed</span>
-        <span class="modeBtn__engine">Tesseract LSTM</span>
-      </button>
-      <button class="modeBtn" data-mode="handwritten" id="modeBtnHandwritten"
-              role="tab" aria-selected="false" type="button">
-        <span class="modeBtn__name">Handwritten</span>
-        <span class="modeBtn__engine">CRNN + CTC</span>
-      </button>
+  <!-- Metrics -->
+  <section class="band" id="metrics">
+    <div class="shell">
+      <ul class="metrics">
+        <li class="metric reveal">
+          <b class="metric__num" data-count="9.99" data-decimals="2" data-suffix="%">0%</b>
+          <span class="metric__label">Printed CER</span>
+          <span class="metric__note">Fine-tuned Tesseract 5 LSTM</span>
+        </li>
+        <li class="metric reveal" style="--i:1">
+          <b class="metric__num" data-count="26.83" data-decimals="2" data-suffix="%">0%</b>
+          <span class="metric__label">Handwritten CER</span>
+          <span class="metric__note">Held-out test, down from 56.94%</span>
+        </li>
+        <li class="metric reveal" style="--i:2">
+          <b class="metric__num" data-count="95.0" data-decimals="1" data-suffix="%">0%</b>
+          <span class="metric__label">Line detection</span>
+          <span class="metric__note">Matched at IoU &gt; 0.5</span>
+        </li>
+        <li class="metric reveal" style="--i:3">
+          <b class="metric__num" data-count="128" data-decimals="0">0</b>
+          <span class="metric__label">Character classes</span>
+          <span class="metric__note">Frozen charset, blank at index 0</span>
+        </li>
+      </ul>
     </div>
-
-    <p class="modeHint" id="modeHint">Upload a printed Sinhala document image or PDF.</p>
-
-    <div class="layoutRow" id="layoutRow" hidden>
-      <span class="layoutRow__label">Layout</span>
-      <div class="segmented" id="layoutToggle" role="radiogroup" aria-label="Page layout">
-        <button class="seg seg--active" data-layout="auto" role="radio" aria-checked="true" type="button">Auto</button>
-        <button class="seg" data-layout="line" role="radio" aria-checked="false" type="button">Single line</button>
-        <button class="seg" data-layout="page" role="radio" aria-checked="false" type="button">Full page</button>
-      </div>
-      <p class="layoutRow__note" id="layoutNote">Detects whether the upload is one cropped line or a whole page.</p>
-    </div>
-
-    <div class="dropzone" id="dropzone">
-      <input type="file" id="fileInput" accept="image/*,.pdf" hidden>
-      <div class="dropzone__ring" aria-hidden="true">
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
-          <path d="M12 16V4M12 4L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-        </svg>
-      </div>
-      <p class="dropzone__title">Drop a Sinhala document here</p>
-      <p class="dropzone__sub" id="dropzoneSub">or click to browse · JPG, PNG, PDF</p>
-    </div>
-
-    <div class="preview" id="preview" hidden>
-      <div class="preview__frame">
-        <img id="previewImg" alt="Preview of the uploaded document">
-        <div class="preview__pdf" id="previewPdf" hidden>
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-            <path d="M14 3v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-          </svg>
-          <span id="previewPdfName">document.pdf</span>
-        </div>
-        <div class="scanbeam" id="scanbeam"></div>
-      </div>
-      <p class="preview__status" id="status">Reading the page…</p>
-      <p class="preview__timer" id="timer"></p>
-    </div>
-
-    <div class="result" id="result" hidden>
-      <div class="result__head">
-        <span class="result__label" id="resultLabel">Extracted text</span>
-        <div class="result__actions">
-          <button class="ghostBtn" id="downloadBtn" type="button">Download .txt</button>
-          <button class="ghostBtn" id="copyBtn" type="button">Copy</button>
-        </div>
-      </div>
-      <div class="result__meta" id="resultMeta"></div>
-      <p class="result__text" id="resultText" lang="si"></p>
-      <button class="resetBtn" id="resetBtn" type="button">Scan another document</button>
-    </div>
-
-    <div class="error" id="error" hidden>
-      <svg class="error__icon" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/>
-        <path d="M12 7.5v5.2M12 16.2v.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-      </svg>
-      <p id="errorText"></p>
-      <button class="resetBtn" id="errorResetBtn" type="button">Try another file</button>
-    </div>
-
   </section>
 
-  <footer class="footnote">
-    <p>
-      Printed text runs on a Tesseract 5 LSTM fine-tuned on the SinOCR corpus.
-      Handwriting runs on a custom CRNN trained with CTC loss, pretrained on
-      30,000 printed lines and transferred to handwriting; full pages are
-      deskewed and split into lines before recognition.
-    </p>
-    <p class="footnote__thin">A final-year BSc research project on Sinhala document digitization.</p>
+  <!-- Charset marquee: the actual alphabet the model can output. -->
+  <section class="marquee" aria-labelledby="marqueeTitle">
+    <h2 class="marquee__title" id="marqueeTitle">The 76 Sinhala characters SinLens can output</h2>
+    <div class="marquee__row" aria-hidden="true">
+      <div class="marquee__track">
+        {% for pass in range(2) %}{% for ch in charset %}<span>{{ ch }}</span>{% endfor %}{% endfor %}
+      </div>
+    </div>
+    <div class="marquee__row marquee__row--rev" aria-hidden="true">
+      <div class="marquee__track">
+        {% for pass in range(2) %}{% for ch in charset_rev %}<span>{{ ch }}</span>{% endfor %}{% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- The app itself -->
+  <section class="section" id="studio">
+    <div class="shell">
+      <header class="sectionHead reveal">
+        <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>The scanner</p>
+        <h2 class="sectionTitle">Point it at something Sinhala.</h2>
+        <p class="sectionSub">
+          Everything runs locally on this machine. Nothing is uploaded anywhere.
+        </p>
+      </header>
+
+      <div class="studio reveal" style="--i:1">
+
+        <div class="studio__controls">
+          <div class="modes" role="tablist" aria-label="Text type">
+            <button class="mode is-active" data-mode="printed" id="modePrinted" role="tab" aria-selected="true" type="button">
+              <svg class="mode__icon" aria-hidden="true"><use href="#i-type"/></svg>
+              <span class="mode__name">Printed</span>
+              <span class="mode__engine">Tesseract 5 LSTM</span>
+            </button>
+            <button class="mode" data-mode="handwritten" id="modeHandwritten" role="tab" aria-selected="false" type="button">
+              <svg class="mode__icon" aria-hidden="true"><use href="#i-wave"/></svg>
+              <span class="mode__name">Handwritten</span>
+              <span class="mode__engine">CRNN + CTC</span>
+            </button>
+          </div>
+
+          <div class="layout" id="layoutRow" hidden>
+            <div class="layout__head">
+              <span class="layout__label">Layout</span>
+              <div class="segmented" id="layoutToggle" role="radiogroup" aria-label="Page layout">
+                <button class="seg is-active" data-layout="auto" role="radio" aria-checked="true" type="button">Auto</button>
+                <button class="seg" data-layout="line" role="radio" aria-checked="false" type="button">Single line</button>
+                <button class="seg" data-layout="page" role="radio" aria-checked="false" type="button">Full page</button>
+              </div>
+            </div>
+            <p class="layout__note" id="layoutNote">
+              Detects whether the upload is one cropped line or a whole page.
+            </p>
+          </div>
+        </div>
+
+        <!-- Idle -->
+        <div class="drop" id="dropzone" tabindex="0" role="button"
+             aria-label="Upload a document. Drop a file here or press Enter to browse.">
+          <input type="file" id="fileInput" accept="image/*,.pdf" hidden>
+          <span class="drop__ring" aria-hidden="true">
+            <svg><use href="#i-upload"/></svg>
+          </span>
+          <p class="drop__title">Drop a Sinhala document here</p>
+          <p class="drop__sub" id="dropSub">or click to browse · JPG, PNG, PDF</p>
+        </div>
+
+        <!-- Working -->
+        <div class="work" id="work" hidden>
+          <div class="work__frame">
+            <img id="previewImg" alt="Preview of the uploaded document">
+            <div class="work__pdf" id="previewPdf" hidden>
+              <svg aria-hidden="true"><use href="#i-file"/></svg>
+              <span id="previewPdfName">document.pdf</span>
+            </div>
+            <div class="beam" id="beam"></div>
+          </div>
+
+          <div class="work__panel" role="status" aria-live="polite">
+            <div class="ring" id="ring" data-indeterminate="true">
+              <svg viewBox="0 0 48 48" aria-hidden="true">
+                <circle class="ring__track" cx="24" cy="24" r="20"/>
+                <circle class="ring__fill" cx="24" cy="24" r="20" id="ringFill"/>
+              </svg>
+              <span class="ring__pct" id="ringPct"></span>
+            </div>
+            <div class="work__text">
+              <p class="work__stage" id="workStage">Preparing…</p>
+              <p class="work__detail" id="workDetail"><span id="workTimer">0.0s</span></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Result -->
+        <div class="result" id="result" hidden>
+          <div class="result__head">
+            <span class="result__label" id="resultLabel">Extracted text</span>
+            <div class="result__actions">
+              <button class="btn btn--soft" id="downloadBtn" type="button">
+                <svg aria-hidden="true"><use href="#i-download"/></svg> .txt
+              </button>
+              <button class="btn btn--soft" id="copyBtn" type="button">
+                <svg aria-hidden="true"><use href="#i-copy"/></svg> <span id="copyLabel">Copy</span>
+              </button>
+            </div>
+          </div>
+          <div class="chips" id="resultMeta"></div>
+          <p class="result__text" id="resultText" lang="si"></p>
+          <button class="btn btn--ghost btn--full" id="resetBtn" type="button">
+            <svg aria-hidden="true"><use href="#i-refresh"/></svg> Scan another document
+          </button>
+        </div>
+
+        <!-- Error -->
+        <div class="fail" id="error" hidden>
+          <svg class="fail__icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <p id="errorText"></p>
+          <button class="btn btn--ghost" id="errorResetBtn" type="button">Try another file</button>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="section" id="how">
+    <div class="shell">
+      <header class="sectionHead reveal">
+        <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Pipeline</p>
+        <h2 class="sectionTitle">From a crooked photo to clean Unicode.</h2>
+        <p class="sectionSub">
+          The handwritten path. Printed text goes to Tesseract, which does its own
+          page segmentation internally.
+        </p>
+      </header>
+
+      <ol class="steps">
+        <li class="step reveal">
+          <span class="step__n">01</span>
+          <svg class="step__icon" aria-hidden="true"><use href="#i-scan"/></svg>
+          <h3>Deskew</h3>
+          <p>A projection search over ±6° finds the angle where the rows of text are
+             sharpest, then a second pass fits the slope of the long lines it found.
+             Residual tilt lands at 0.11° on average.</p>
+        </li>
+        <li class="step reveal" style="--i:1">
+          <span class="step__n">02</span>
+          <svg class="step__icon" aria-hidden="true"><use href="#i-layers"/></svg>
+          <h3>Binarize</h3>
+          <p>Adaptive thresholding, not global Otsu — a phone photo has a brightness
+             gradient across it, and one global threshold floods half the page with
+             false ink and erases the other half.</p>
+        </li>
+        <li class="step reveal" style="--i:2">
+          <span class="step__n">03</span>
+          <svg class="step__icon" aria-hidden="true"><use href="#i-split"/></svg>
+          <h3>Detect lines</h3>
+          <p>A row profile finds where the lines are; connected components fix their
+             true extents. Sinhala stacks vowel signs into a separate strip above the
+             body, so those bands get reunited with the line they belong to.</p>
+        </li>
+        <li class="step reveal" style="--i:3">
+          <span class="step__n">04</span>
+          <svg class="step__icon" aria-hidden="true"><use href="#i-split"/></svg>
+          <h3>Split to fit</h3>
+          <p>The recogniser refuses anything past 16:1, so an over-wide line is cut at
+             its widest word gaps rather than dropped. Worth 2.86 CER on its own.</p>
+        </li>
+        <li class="step reveal" style="--i:4">
+          <span class="step__n">05</span>
+          <svg class="step__icon" aria-hidden="true"><use href="#i-wave"/></svg>
+          <h3>CRNN + CTC</h3>
+          <p>A convolutional backbone into two bidirectional LSTMs, decoded with CTC
+             over 128 classes. Pretrained on 30,000 printed lines, then transferred to
+             handwriting — the whole network, not just the convolutions.</p>
+        </li>
+        <li class="step reveal" style="--i:5">
+          <span class="step__n">06</span>
+          <svg class="step__icon" aria-hidden="true"><use href="#i-type"/></svg>
+          <h3>Stitch</h3>
+          <p>Lines are joined top to bottom, split pieces rejoined with a space, and
+             paragraph breaks recovered from the vertical gaps between lines.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- Benchmarks -->
+  <section class="section" id="benchmarks">
+    <div class="shell">
+      <header class="sectionHead reveal">
+        <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Results</p>
+        <h2 class="sectionTitle">The numbers, with their caveats.</h2>
+      </header>
+
+      <div class="tableWrap reveal" style="--i:1">
+        <table class="table">
+          <caption class="sr-only">Character error rate by phase</caption>
+          <thead>
+            <tr><th scope="col">Phase</th><th scope="col">Val CER</th><th scope="col">Held-out test CER</th></tr>
+          </thead>
+          <tbody>
+            <tr class="is-muted">
+              <th scope="row">Legacy <span class="tag">not comparable</span></th>
+              <td>—</td><td>56.94%</td>
+            </tr>
+            <tr>
+              <th scope="row">Width/stride fix + printed transfer + augmentation</th>
+              <td>30.52%</td><td><b>26.83%</b></td>
+            </tr>
+            <tr class="is-muted">
+              <th scope="row">Beam search + KenLM <span class="tag">not run</span></th>
+              <td>—</td><td>—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="notes">
+        <div class="note reveal">
+          <h3>The 56.94% was selected on the test set</h3>
+          <p>The previous notebook checkpointed on the same 227 images it then
+             reported on. It is reproduced exactly by the current code, which is how
+             we know the metric is right — but it is not a usable baseline.</p>
+        </div>
+        <div class="note reveal" style="--i:1">
+          <h3>Page segmentation is measured on synthetic pages</h3>
+          <p>Built from held-out test lines, so both the transcription and the true
+             box are known. They have clean backgrounds, no ruled lines and no
+             touching lines — strictly easier than a photo of a real page.</p>
+        </div>
+        <div class="note reveal" style="--i:2">
+          <h3>Printed and handwritten CER are not comparable</h3>
+          <p>9.99% is full pages of real scans including segmentation errors. The
+             CRNN's printed pretraining hit 1.88%, but that was pre-cropped lines
+             from the corpus it trained on. Different tasks, different difficulty.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="shell foot__inner">
+      <div>
+        <a class="lockup" href="#top">
+          <span class="lockup__glyph" aria-hidden="true"></span>
+          <span class="lockup__word">SinLens</span>
+        </a>
+        <p class="foot__line">A final-year BSc research project on Sinhala document digitization.</p>
+      </div>
+      <p class="foot__line foot__line--dim">
+        Printed: Tesseract 5 LSTM fine-tuned on the SinOCR corpus.<br>
+        Handwritten: custom CRNN trained with CTC loss, 799 training lines,
+        pretrained on 30,000 printed lines.
+      </p>
+    </div>
   </footer>
 
 </main>
 
-<script src="{{ url_for('static', filename='script.js') }}"></script>
+<script src="{{ url_for('static', filename='ui.js') }}" defer></script>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+<script type="module" src="{{ url_for('static', filename='particles.js') }}"></script>
 </body>
 </html>

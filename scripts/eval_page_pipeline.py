@@ -121,32 +121,41 @@ def main():
         if len(chunk) < args.lines_per_page:
             break
         skew = args.skew * (1 if p % 2 == 0 else -1)
-        img, texts, true_boxes = build_page(chunk, rng, skew=skew)
+        flat_img, texts, true_boxes = build_page(chunk, rng, skew=0.0)
+        skewed_img = seg.rotate(flat_img, -skew)
 
         # --- oracle: perfect segmentation, so this is pure recognition ---
         crops = [Image.open(path).convert('L') for path, _ in chunk]
         oracle_pred.extend(recognizer.recognize_batch(crops))
         oracle_ref.extend(texts)
 
-        # --- full pipeline ---
-        result = page.recognize_page(recognizer, img)
+        # --- full pipeline, on the skewed page ---
+        result = page.recognize_page(recognizer, skewed_img)
         page_pred.append(result.text.replace('\n\n', '\n'))
         page_ref.append('\n'.join(texts))
-        skews.append(result.skew_deg)
+        # Deskew must undo the applied rotation, so the ideal estimate is +skew.
+        skews.append(result.skew_deg - skew)
 
-        layout = seg.segment_page(img)
+        # --- box accuracy, measured on the unskewed page ---
+        # Deskewing re-expands the canvas, so a detected box on the corrected
+        # page is in a different coordinate frame from the true box. Comparing
+        # them there measures the frame shift, not the detector. Run the
+        # detector on the flat page instead and keep the two questions apart.
+        layout = seg.segment_page(flat_img, do_deskew=False)
         expected += len(true_boxes)
         detected += len(layout.lines)
         for tb in true_boxes:
             if any(iou(tb, db) > 0.5 for db in layout.lines):
                 matched += 1
 
-        print(f'page {p + 1:2d}  skew applied {skew:+.1f} corrected '
-              f'{result.skew_deg:+.1f}  {result.summary()}')
+        print(f'page {p + 1:2d}  skew {skew:+.1f} -> corrected {result.skew_deg:+.1f}'
+              f'  boxes {len(layout.lines)}/{len(true_boxes)}  {result.summary()}')
 
         if args.dump:
             os.makedirs(args.dump, exist_ok=True)
             seg.render_boxes(layout).save(os.path.join(args.dump, f'page{p + 1:02d}.png'))
+            seg.render_boxes(seg.segment_page(skewed_img)).save(
+                os.path.join(args.dump, f'page{p + 1:02d}_deskewed.png'))
 
     if not oracle_ref:
         sys.exit('not enough test lines to build a page')

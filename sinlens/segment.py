@@ -254,12 +254,20 @@ def detect_lines(mask, min_height_frac=0.004, min_ink_frac=0.08):
         if best_band is not None:
             assigned[best_band].append((x, y, w, h, area))
 
-    min_ink = max(12, int(page_h * page_w * min_ink_frac))
+    # Noise threshold relative to the page's own lines, not to its area. An
+    # absolute or area-scaled floor rejects short genuine lines -- a two-word
+    # line on a large page carries a tiny fraction of the page's ink but is
+    # still text, and that is exactly what an area-scaled rule throws away.
+    ink_per_band = {i: sum(c[4] for c in comps) for i, comps in assigned.items() if comps}
+    if not ink_per_band:
+        return []
+    min_ink = max(20.0, min_ink_frac * float(np.median(list(ink_per_band.values()))))
+
     boxes = []
     for i, components in assigned.items():
         if not components:
             continue
-        if sum(c[4] for c in components) < min_ink:
+        if ink_per_band[i] < min_ink:
             continue                       # a speck or a stray mark, not a line
         x0 = min(c[0] for c in components)
         y0 = min(c[1] for c in components)

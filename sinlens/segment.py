@@ -1,0 +1,404 @@
+"""Full-page → text-line segmentation for the handwritten path.
+
+The CRNN reads one line at a time and refuses anything that does not fit in
+MAX_WIDTH pixels at 64px tall (a 16:1 aspect ratio). A scanned A4 handwritten
+page is neither: it is many lines, and a single line on it is routinely 25:1.
+This module turns a page into crops the recogniser will actually accept.
+
+Pipeline
+--------
+1. `deskew`      — projection-variance search, ±6°. Line detection by row
+                   profile fails completely on a 3° skew because adjacent lines
+                   smear into each other, so this runs first, not as polish.
+2. `binarize`    — adaptive threshold; handles phone photos with uneven light,
+                   which global Otsu turns into half a black page.
+3. `detect_lines`— row projection to find candidate bands, then connected
+                   components to fix the bands' extents. The profile alone
+                   clips ascenders and descenders; components alone merge
+                   lines joined by a single descender. Together they behave.
+4. `split_to_fit`— cuts an over-wide line at its widest inter-word gaps until
+                   every piece fits MAX_WIDTH. Without this, long lines are
+                   silently dropped by the recogniser: 2 of the 227 held-out
+                   *pre-cropped* test lines already exceeded the limit, and a
+                   full-page line is far longer than those.
+
+Everything here is classical CV — no training, no weights, no download. That
+is deliberate: it has to run on the same laptop as the Flask app, and there is
+no line-level bounding-box ground truth in this project to train a detector on
+or to evaluate one against.
+"""
+
+import math
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from .preprocess import IMG_HEIGHT, MAX_WIDTH
+
+# A line is accepted by the recogniser iff width/height <= this after resizing
+# to IMG_HEIGHT. Derived, not chosen, so it tracks preprocess.py automatically.
+MAX_ASPECT = MAX_WIDTH / IMG_HEIGHT
+
+# Working resolution for skew search. Skew angle is scale-invariant, and the
+# search is ~50 rotations, so doing it on a 1000px-wide copy of a 2500px scan
+# costs a fraction of a second instead of several.
+SKEW_WORK_WIDTH = 1000
+SKEW_RANGE_DEG = 6.0
+
+
+@dataclass
+class LineBox:
+    """One detected text line, in pixel coordinates on the deskewed page."""
+
+    x: int
+    y: int
+    w: int
+    h: int
+    para_break: bool = False   # unusually large vertical gap before this line
+    parts: int = 1             # pieces this line was split into to fit
+
+    @property
+    def box(self):
+        return (self.x, self.y, self.x + self.w, self.y + self.h)
+
+
+@dataclass
+class PageLayout:
+    """Result of segmenting one page."""
+
+    image: Image.Image                     # deskewed, still the original mode
+    lines: list = field(default_factory=list)
+    skew_deg: float = 0.0
+
+    def __len__(self):
+        return len(self.lines)
+
+
+# ------------------------------------------------------------------ input ---
+
+def pdf_to_images(path, dpi=300, max_pages=None):
+    """Render a PDF to PIL images. 300 DPI matches the scan resolution the
+    handwritten training crops came from."""
+    import fitz
+
+    doc = fitz.open(path)
+    try:
+        pages = range(len(doc) if max_pages is None else min(max_pages, len(doc)))
+        out = []
+        for i in pages:
+            mat = fitz.Matrix(dpi / 72, dpi / 72)
+            pix = doc[i].get_pixmap(matrix=mat, colorspace=fitz.csRGB)
+            out.append(Image.frombytes('RGB', (pix.width, pix.height), pix.samples))
+        return out
+    finally:
+        doc.close()
+
+
+def to_gray(img):
+    """PIL image or ndarray -> uint8 grayscale ndarray."""
+    if isinstance(img, Image.Image):
+        return np.array(img.convert('L'))
+    if img.ndim == 3:
+        return cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    return img
+
+
+# ------------------------------------------------------------------ skew ----
+
+def estimate_skew(gray, limit=SKEW_RANGE_DEG):
+    """Angle in degrees that, when rotated *out*, makes rows of text horizontal.
+
+    Maximises the variance of the row ink-projection. When lines are horizontal
+    the profile is a comb — big peaks on text, near-zero between — so variance
+    peaks. Coarse pass at 1°, then refined at 0.1° around the winner.
+
+    Preferred over Hough or minAreaRect here because it optimises exactly the
+    signal step 3 consumes, and it degrades gracefully on sparse pages instead
+    of latching onto one long ruled line.
+    """
+    scale = min(1.0, SKEW_WORK_WIDTH / max(1, gray.shape[1]))
+    small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    ink = (255 - small).astype(np.float32)
+    ink -= ink.min()
+    if ink.max() > 0:
+        ink /= ink.max()
+
+    def score(angle):
+        h, w = ink.shape
+        m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+        rot = cv2.warpAffine(ink, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=0.0)
+        return float(np.var(rot.sum(axis=1)))
+
+    coarse = max(np.arange(-limit, limit + 0.5, 1.0), key=score)
+    fine = max(np.arange(coarse - 1.0, coarse + 1.05, 0.1), key=score)
+    return float(fine)
+
+
+def rotate(img, angle_deg, fill=255):
+    """Rotate about the centre, expanding the canvas so nothing is clipped."""
+    if abs(angle_deg) < 0.05:
+        return img
+    arr = np.array(img) if isinstance(img, Image.Image) else img
+    h, w = arr.shape[:2]
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), angle_deg, 1.0)
+    cos, sin = abs(m[0, 0]), abs(m[0, 1])
+    new_w, new_h = int(h * sin + w * cos), int(h * cos + w * sin)
+    m[0, 2] += new_w / 2 - w / 2
+    m[1, 2] += new_h / 2 - h / 2
+    border = (fill,) * (arr.shape[2] if arr.ndim == 3 else 1)
+    out = cv2.warpAffine(arr, m, (new_w, new_h), flags=cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_CONSTANT, borderValue=border)
+    return Image.fromarray(out) if isinstance(img, Image.Image) else out
+
+
+def deskew(img):
+    """Returns (deskewed image, angle applied in degrees)."""
+    angle = estimate_skew(to_gray(img))
+    return rotate(img, angle), angle
+
+
+# -------------------------------------------------------------- binarize ----
+
+def binarize(gray, block=51, c=15, min_blob=6):
+    """uint8 grayscale -> uint8 mask, 255 where ink.
+
+    Adaptive rather than global Otsu: a phone photo of a page has a brightness
+    gradient across it, and Otsu picks one threshold that floods the dark half
+    with false ink and erases the light half.
+    """
+    block = max(3, block | 1)   # cv2 requires odd
+    mask = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                 cv2.THRESH_BINARY_INV, block, c)
+
+    # Drop pepper noise; adaptive thresholding manufactures a lot of it on
+    # paper texture, and it corrupts both the row profile and the components.
+    if min_blob > 1:
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        keep = stats[:, cv2.CC_STAT_AREA] >= min_blob
+        keep[0] = False                      # label 0 is background
+        mask = np.where(keep[labels], 255, 0).astype(np.uint8)
+    return mask
+
+
+# --------------------------------------------------------- line detection ---
+
+def _profile_bands(mask, min_height):
+    """Candidate line bands as (top, bottom) row ranges, from the row profile."""
+    profile = (mask > 0).sum(axis=1).astype(np.float32)
+    if profile.max() == 0:
+        return []
+
+    # Smooth over a few rows so a gap of one blank row inside a line -- common
+    # where a writer lifts the pen -- does not split it in two.
+    k = max(3, int(round(mask.shape[0] * 0.004)) | 1)
+    profile = cv2.blur(profile.reshape(-1, 1), (1, k)).ravel()
+
+    ink_rows = profile[profile > 0]
+    thresh = max(1.0, 0.25 * float(np.mean(ink_rows)))
+
+    bands, start = [], None
+    for y, value in enumerate(profile):
+        if value > thresh and start is None:
+            start = y
+        elif value <= thresh and start is not None:
+            bands.append((start, y))
+            start = None
+    if start is not None:
+        bands.append((start, len(profile)))
+
+    return [b for b in bands if b[1] - b[0] >= min_height]
+
+
+def detect_lines(mask, min_height_frac=0.008, min_ink_frac=0.0004):
+    """Detect text lines in an ink mask. Returns LineBox list, top to bottom.
+
+    Two-stage on purpose. The row profile finds *where* lines are but clips the
+    ascenders and descenders that poke above and below the dense body of the
+    line, and Sinhala has plenty of both. Connected components have the true
+    extents but a single descender touching the line below merges them. So:
+    bands from the profile decide the grouping, components decide the geometry.
+    """
+    page_h, page_w = mask.shape
+    min_height = max(4, int(page_h * min_height_frac))
+    bands = _profile_bands(mask, min_height)
+    if not bands:
+        return []
+
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+
+    # Assign each component to the band it overlaps most. A tall descender that
+    # spans two bands lands in the one holding the bulk of it.
+    assigned = {i: [] for i in range(len(bands))}
+    for label in range(1, n):
+        x, y, w, h, area = stats[label]
+        best_band, best_overlap = None, 0
+        for i, (top, bottom) in enumerate(bands):
+            overlap = min(y + h, bottom) - max(y, top)
+            if overlap > best_overlap:
+                best_band, best_overlap = i, overlap
+        if best_band is not None:
+            assigned[best_band].append((x, y, w, h, area))
+
+    min_ink = max(12, int(page_h * page_w * min_ink_frac))
+    boxes = []
+    for i, components in assigned.items():
+        if not components:
+            continue
+        if sum(c[4] for c in components) < min_ink:
+            continue                       # a speck or a stray mark, not a line
+        x0 = min(c[0] for c in components)
+        y0 = min(c[1] for c in components)
+        x1 = max(c[0] + c[2] for c in components)
+        y1 = max(c[1] + c[3] for c in components)
+        if y1 - y0 < min_height:
+            continue
+        boxes.append(LineBox(x0, y0, x1 - x0, y1 - y0))
+
+    boxes.sort(key=lambda b: (b.y, b.x))
+    return _mark_paragraphs(boxes)
+
+
+def _mark_paragraphs(boxes, factor=1.6):
+    """Flag lines preceded by a gap well above the page's typical line gap."""
+    if len(boxes) < 3:
+        return boxes
+    gaps = [boxes[i].y - (boxes[i - 1].y + boxes[i - 1].h) for i in range(1, len(boxes))]
+    typical = float(np.median(gaps))
+    if typical <= 0:
+        return boxes
+    for i, gap in enumerate(gaps, start=1):
+        boxes[i].para_break = gap > factor * typical
+    return boxes
+
+
+# ------------------------------------------------------ fitting the model ---
+
+def _gap_runs(colprofile):
+    """(start, end, width) for every run of ink-free columns."""
+    runs, start = [], None
+    for x, value in enumerate(colprofile):
+        if value == 0 and start is None:
+            start = x
+        elif value != 0 and start is not None:
+            runs.append((start, x, x - start))
+            start = None
+    if start is not None:
+        runs.append((start, len(colprofile), len(colprofile) - start))
+    return runs
+
+
+def find_split_columns(mask_crop, n_parts):
+    """Columns at which to cut a line into `n_parts`, preferring word gaps.
+
+    For each evenly-spaced target position, take the widest ink-free run near
+    it, scoring width against distance from the target so a wide gap slightly
+    off-target beats a hairline crack exactly on it. Falls back to cutting at
+    the target when no gap is available -- a mid-glyph cut costs one or two
+    characters, whereas not splitting at all costs the entire line.
+    """
+    width = mask_crop.shape[1]
+    profile = (mask_crop > 0).sum(axis=0)
+    gaps = [g for g in _gap_runs(profile) if g[0] > 0 and g[1] < width]
+
+    cuts = []
+    for i in range(1, n_parts):
+        target = width * i / n_parts
+        window = width / (2.0 * n_parts)
+        best, best_score = None, 0.0
+        for start, end, gw in gaps:
+            centre = (start + end) / 2
+            distance = abs(centre - target)
+            if distance > window:
+                continue
+            score = gw / (1.0 + distance / max(1.0, window))
+            if score > best_score:
+                best, best_score = int(centre), score
+        cuts.append(best if best is not None else int(target))
+    return sorted(set(cuts))
+
+
+def split_to_fit(crop, mask_crop, max_aspect=MAX_ASPECT, depth=0):
+    """Split a line crop until every piece fits the recogniser's aspect limit.
+
+    Returns a list of PIL crops, left to right. Pieces are re-checked because a
+    word gap rarely sits at the exact midpoint, so an even split can still
+    leave one half over the limit.
+    """
+    w, h = crop.size
+    if h == 0 or w / h <= max_aspect or depth >= 4:
+        return [crop]
+
+    n_parts = max(2, math.ceil((w / h) / max_aspect))
+    cuts = find_split_columns(mask_crop, n_parts)
+    if not cuts:
+        return [crop]
+
+    pieces, prev = [], 0
+    for cut in list(cuts) + [w]:
+        if cut - prev < h // 2:            # too narrow to be real text
+            continue
+        piece = crop.crop((prev, 0, cut, h))
+        piece_mask = mask_crop[:, prev:cut]
+        pieces.extend(split_to_fit(piece, piece_mask, max_aspect, depth + 1))
+        prev = cut
+    return pieces or [crop]
+
+
+# ------------------------------------------------------------- public API ---
+
+def segment_page(img, do_deskew=True, pad=5):
+    """Page image -> PageLayout with line boxes on the (deskewed) page."""
+    if do_deskew:
+        img, angle = deskew(img)
+    else:
+        angle = 0.0
+
+    mask = binarize(to_gray(img))
+    boxes = detect_lines(mask)
+
+    page_h, page_w = mask.shape
+    for b in boxes:
+        b.x = max(0, b.x - pad)
+        b.y = max(0, b.y - pad)
+        b.w = min(page_w - b.x, b.w + 2 * pad)
+        b.h = min(page_h - b.y, b.h + 2 * pad)
+
+    return PageLayout(image=img, lines=boxes, skew_deg=angle)
+
+
+def crop_lines(layout, split_wide=True):
+    """PageLayout -> list of (LineBox, [PIL crops]) ready for the recogniser.
+
+    A line yields more than one crop only when it had to be split to fit; the
+    caller rejoins those pieces with a space, since the cut is at a word gap.
+    """
+    mask = binarize(to_gray(layout.image))
+    out = []
+    for box in layout.lines:
+        x0, y0, x1, y1 = box.box
+        crop = layout.image.crop((x0, y0, x1, y1))
+        if split_wide:
+            pieces = split_to_fit(crop, mask[y0:y1, x0:x1])
+        else:
+            pieces = [crop]
+        box.parts = len(pieces)
+        out.append((box, pieces))
+    return out
+
+
+def render_boxes(layout, color=(220, 40, 90), width=3):
+    """Draw the detected boxes onto a copy of the page, for eyeballing.
+
+    Segmentation failures are obvious in a picture and invisible in a CER
+    number, so look at this before blaming the recogniser.
+    """
+    canvas = np.array(layout.image.convert('RGB'))
+    for i, box in enumerate(layout.lines):
+        x0, y0, x1, y1 = box.box
+        shade = (40, 160, 220) if box.para_break else color
+        cv2.rectangle(canvas, (x0, y0), (x1, y1), shade, width)
+        cv2.putText(canvas, str(i + 1), (x0, max(14, y0 - 6)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, shade, 2)
+    return Image.fromarray(canvas)

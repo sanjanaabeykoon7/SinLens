@@ -51,13 +51,24 @@ def load_test_lines():
     return out
 
 
-def build_page(lines, rng, margin=90, gap=46, para_every=4, skew=0.0):
+def build_page(lines, rng, margin=90, gap=46, para_every=4, skew=0.0,
+               line_height=96):
     """Compose real line crops onto a blank page. Returns (image, texts, boxes).
 
-    Line images keep their native size, so the aspect-ratio distribution the
-    splitter sees is the real one rather than something this script invented.
+    Crops are normalised to a common height first. The dataset's crops range
+    from 222x58 to 7582x1011 -- they were cut from pages scanned at different
+    resolutions -- so pasting them at native size builds a page whose lines
+    differ in scale by 17x. No real page looks like that, and it makes the
+    detector's job either trivial or impossible depending on the draw. Aspect
+    ratio, which is what the splitter actually keys on, is preserved.
     """
-    crops = [Image.open(p).convert('L') for p, _ in lines]
+    crops = []
+    for path, _ in lines:
+        with Image.open(path) as im:
+            im = im.convert('L')
+            scale = line_height / im.height
+            crops.append(im.resize((max(1, round(im.width * scale)), line_height),
+                                   Image.LANCZOS))
     texts = [t for _, t in lines]
 
     width = max(c.width for c in crops) + 2 * margin

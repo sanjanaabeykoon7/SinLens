@@ -107,16 +107,39 @@ def recognize_page(recognizer, img, do_deskew=True, batch_size=16):
     return recognize_layout(recognizer, layout, batch_size=batch_size)
 
 
+# A detected line taller than this fraction of the image is evidence the image
+# is a single line, not a page: on a page of N lines each line is roughly 1/2N
+# of the height, whereas a crop misread as two lines yields bands that each
+# take up half of it.
+PAGE_LINE_HEIGHT_FRAC = 0.4
+
+
+def looks_like_page(layout, img):
+    """Is this upload a document page, or an already-cropped single line?
+
+    Line *count* alone is not enough. Sinhala diacritics still occasionally
+    fragment a crop into two bands, and misrouting a line into the page path is
+    expensive -- the 16 crops that used to fragment scored 246% CER once each
+    band was transcribed as its own line. Requiring the lines to be short
+    relative to the image adds a geometric check that fragments fail and real
+    pages pass comfortably.
+    """
+    if len(layout.lines) < 2:
+        return False
+    height = layout.image.size[1]
+    median_h = sorted(b.h for b in layout.lines)[len(layout.lines) // 2]
+    return median_h <= PAGE_LINE_HEIGHT_FRAC * height
+
+
 def recognize_auto(recognizer, img, batch_size=16):
     """Read an upload without being told whether it is a line or a page.
 
-    Segments first and counts. One detected line means the upload was already a
-    crop, so it goes down the direct path on the *original* image -- not on the
-    deskewed, re-cropped version, which is what makes the page path lose
-    accuracy on single lines.
+    Segments first, then decides. A single line goes down the direct path on
+    the *original* image -- not the deskewed, re-cropped one, which is what
+    costs accuracy on lines that were already cropped.
     """
     layout = seg.segment_page(img)
-    if len(layout.lines) <= 1:
+    if not looks_like_page(layout, img):
         return recognize_line(recognizer, img)
     return recognize_layout(recognizer, layout, batch_size=batch_size)
 

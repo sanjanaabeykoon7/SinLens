@@ -1,9 +1,10 @@
 import os
 import io
+import json
 import sys
 import uuid
 import numpy as np
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, Response, render_template, request, jsonify, stream_with_context
 import pytesseract
 import cv2
 import fitz  # PyMuPDF
@@ -66,7 +67,7 @@ def run_handwritten_ocr(pil_img):
 # sinlens/page.py on why an already-cropped line must NOT be routed through
 # segmentation -- it measured five CER points worse.
 
-def extract_handwritten_from_image(filepath, layout_mode='auto'):
+def extract_handwritten_from_image(filepath, layout_mode='auto', on_progress=None):
     """Read a handwritten image: a cropped line, a full page, or let it decide."""
     from sinlens import page as hw_page
 
@@ -81,15 +82,15 @@ def extract_handwritten_from_image(filepath, layout_mode='auto'):
         pil_img = img.copy()
 
     if layout_mode == 'line':
-        result = hw_page.recognize_line(recognizer, pil_img)
+        result = hw_page.recognize_line(recognizer, pil_img, on_progress=on_progress)
     elif layout_mode == 'page':
-        result = hw_page.recognize_page(recognizer, pil_img)
+        result = hw_page.recognize_page(recognizer, pil_img, on_progress=on_progress)
     else:
-        result = hw_page.recognize_auto(recognizer, pil_img)
+        result = hw_page.recognize_auto(recognizer, pil_img, on_progress=on_progress)
     return result.text, 1, result.summary()
 
 
-def extract_handwritten_from_pdf(filepath, max_pages=MAX_PDF_PAGES):
+def extract_handwritten_from_pdf(filepath, max_pages=MAX_PDF_PAGES, on_progress=None):
     from sinlens import page as hw_page
 
     recognizer = load_handwritten_model()
@@ -97,7 +98,8 @@ def extract_handwritten_from_pdf(filepath, max_pages=MAX_PDF_PAGES):
         raise RuntimeError('Handwritten PDF support needs the current model '
                            'checkpoint; only the legacy one was found.')
 
-    text, results = hw_page.recognize_pdf(recognizer, filepath, max_pages=max_pages)
+    text, results = hw_page.recognize_pdf(recognizer, filepath, max_pages=max_pages,
+                                          on_progress=on_progress)
     lines = sum(r.n_lines for r in results)
     return text, len(results), f'{len(results)} pages, {lines} lines'
 
@@ -169,59 +171,172 @@ def handwritten_line_too_wide(filepath):
     return h > 0 and round(w * (IMG_HEIGHT / h)) > MAX_WIDTH
 
 
+def sinhala_charset():
+    """The Sinhala characters the model can actually emit, for the marquee.
+
+    Read from the frozen charset rather than hardcoded in the template, so the
+    page cannot drift from what the network was trained to output.
+    """
+    from sinlens import charset as cs
+
+    chars = [c for c in cs.load().chars if 0x0D80 <= ord(c) <= 0x0DFF]
+    return chars
+
+
 @app.route('/')
 def index():
-    return render_template('index.html')
+    chars = sinhala_charset()
+    return render_template('index.html',
+                           charset=chars,
+                           charset_rev=list(reversed(chars)))
+
+
+def read_request(req):
+    """Validate an upload and save it. Returns (filepath, filename, mode, layout).
+
+    Pulled out of the route because both /extract and /extract/stream need it,
+    and the streaming one must finish with the request object *before* handing
+    the work to a background thread.
+    """
+    if 'image' not in req.files or req.files['image'].filename == '':
+        return None
+
+    mode = req.form.get('mode', 'printed')
+    layout_mode = req.form.get('layout', 'auto')
+    if layout_mode not in ('auto', 'line', 'page'):
+        layout_mode = 'auto'
+
+    file = req.files['image']
+    filename = file.filename.lower()
+    filepath = os.path.join(UPLOAD_FOLDER, f'{uuid.uuid4().hex}_{file.filename}')
+    file.save(filepath)
+    return filepath, filename, mode, layout_mode
+
+
+def run_extraction(filepath, filename, mode, layout_mode, on_progress=None):
+    """The actual work, shared by both routes. Returns the response payload."""
+    detail = ''
+    if mode == 'handwritten':
+        if filename.endswith('.pdf'):
+            text, pages, detail = extract_handwritten_from_pdf(
+                filepath, on_progress=on_progress)
+            file_type = 'pdf'
+        else:
+            text, pages, detail = extract_handwritten_from_image(
+                filepath, layout_mode, on_progress=on_progress)
+            file_type = 'image'
+    else:
+        if filename.endswith('.pdf'):
+            text, pages = extract_printed_from_pdf(filepath)
+            file_type = 'pdf'
+        else:
+            text, pages = extract_printed_from_image(filepath)
+            file_type = 'image'
+
+    if not text:
+        if mode == 'handwritten' and handwritten_line_too_wide(filepath):
+            return {'error': 'This line is too long to read even after splitting it '
+                             'at the word gaps. Crop it into shorter segments and '
+                             'try again.'}
+        return {'error': 'No Sinhala text could be detected in this file.'}
+
+    return {'text': text, 'file_type': file_type, 'pages': pages,
+            'mode': mode, 'detail': detail}
 
 
 @app.route('/extract', methods=['POST'])
 def extract():
-    if 'image' not in request.files or request.files['image'].filename == '':
+    parsed = read_request(request)
+    if parsed is None:
         return jsonify({'error': 'No file was uploaded.'}), 400
+    filepath, filename, mode, layout_mode = parsed
 
-    mode = request.form.get('mode', 'printed')
-    layout_mode = request.form.get('layout', 'auto')
-    if layout_mode not in ('auto', 'line', 'page'):
-        layout_mode = 'auto'
-
-    file = request.files['image']
-    filename = file.filename.lower()
-    unique_name = f"{uuid.uuid4().hex}_{file.filename}"
-    filepath = os.path.join(UPLOAD_FOLDER, unique_name)
-    file.save(filepath)
-
-    detail = ''
     try:
-        if mode == 'handwritten':
-            if filename.endswith('.pdf'):
-                text, pages, detail = extract_handwritten_from_pdf(filepath)
-                file_type = 'pdf'
-            else:
-                text, pages, detail = extract_handwritten_from_image(filepath, layout_mode)
-                file_type = 'image'
-        else:
-            if filename.endswith('.pdf'):
-                text, pages = extract_printed_from_pdf(filepath)
-                file_type = 'pdf'
-            else:
-                text, pages = extract_printed_from_image(filepath)
-                file_type = 'image'
-
-        if not text:
-            if mode == 'handwritten' and handwritten_line_too_wide(filepath):
-                return jsonify({'error': 'This line is too long to read even after '
-                                         'splitting it at the word gaps. Crop it into '
-                                         'shorter segments and try again.'}), 200
-            return jsonify({'error': 'No Sinhala text could be detected in this file.'}), 200
-
-        return jsonify({'text': text, 'file_type': file_type, 'pages': pages,
-                        'mode': mode, 'detail': detail})
-
+        payload = run_extraction(filepath, filename, mode, layout_mode)
+        return jsonify(payload), 200
     except Exception as e:
         return jsonify({'error': f'Processing failed: {str(e)}'}), 500
     finally:
         if os.path.exists(filepath):
             os.remove(filepath)
+
+
+# Progress stages, worded once here so the client only has to display them.
+STAGE_MESSAGES = {
+    'loading': 'Loading the recogniser…',
+    'rendering': 'Rendering the PDF…',
+    'segmenting': 'Deskewing and finding the lines…',
+    'detected': 'Found the lines…',
+    'reading': 'Reading the lines…',
+}
+
+
+@app.route('/extract/stream', methods=['POST'])
+def extract_stream():
+    """Same work as /extract, reported as newline-delimited JSON as it happens.
+
+    The recognition runs on a worker thread and pushes events onto a queue; this
+    request thread drains the queue and yields a JSON line per event. That
+    inversion is necessary because a progress callback is called synchronously
+    from inside the work and cannot itself yield.
+
+    Once the first byte is sent the status code is fixed, so failures are
+    reported as an `error` event rather than an HTTP error.
+    """
+    import queue
+    import threading
+
+    parsed = read_request(request)
+    if parsed is None:
+        return jsonify({'error': 'No file was uploaded.'}), 400
+    filepath, filename, mode, layout_mode = parsed
+
+    events = queue.Queue()
+
+    def on_progress(stage, done=0, total=0):
+        if stage == 'page':
+            events.put({'event': 'stage', 'stage': stage,
+                        'message': f'Page {done} of {total}', 'done': 0, 'total': 0})
+            return
+        events.put({'event': 'stage', 'stage': stage,
+                    'message': STAGE_MESSAGES.get(stage, 'Working…'),
+                    'done': done, 'total': total})
+
+    def worker():
+        try:
+            # The first handwritten request imports TensorFlow and loads the
+            # weights, which takes about ten seconds. Announce it instead of
+            # letting the UI look hung.
+            if mode == 'handwritten' and _recognizer is None:
+                on_progress('loading')
+                load_handwritten_model()
+
+            payload = run_extraction(filepath, filename, mode, layout_mode,
+                                     on_progress=on_progress)
+            if 'error' in payload:
+                events.put({'event': 'error', 'error': payload['error']})
+            else:
+                payload['event'] = 'result'
+                events.put(payload)
+        except Exception as e:
+            events.put({'event': 'error', 'error': f'Processing failed: {e}'})
+        finally:
+            if os.path.exists(filepath):
+                os.remove(filepath)
+            events.put(None)          # sentinel: no more events
+
+    def generate():
+        threading.Thread(target=worker, daemon=True).start()
+        while True:
+            item = events.get()
+            if item is None:
+                return
+            yield json.dumps(item, ensure_ascii=False) + '\n'
+
+    return Response(stream_with_context(generate()),
+                    mimetype='application/x-ndjson',
+                    headers={'Cache-Control': 'no-store',
+                             'X-Accel-Buffering': 'no'})
 
 
 if __name__ == '__main__':

@@ -325,7 +325,170 @@ def detect_lines(mask, min_height_frac=0.004, min_ink_frac=0.08):
         boxes.append(LineBox(x0, y0, x1 - x0, y1 - y0))
 
     boxes.sort(key=lambda b: (b.y, b.x))
+    # Merge fragments, cut blocks the merge could not have known about, then
+    # merge again: splitting a block at its valleys can shear a descender
+    # strip off the line above it, which is exactly what the fragment rule
+    # exists to reunite.
+    boxes = _split_tall_boxes(mask, _merge_overlapping(boxes), min_height)
     return _mark_paragraphs(_merge_overlapping(boxes))
+
+
+# A box this many times taller than the page's median line is not one line of
+# text. Real lines vary -- ascenders, descenders, a line of short glyphs -- but
+# a box three times the median is a block of lines that never came apart.
+TALL_BOX_FACTOR = 2.2
+
+# Inside such a block, a row carrying less than this fraction of the block's own
+# mean ink is the gap between two lines rather than a thin part of one.
+VALLEY_FRAC = 0.45
+
+# Two runs of ink separated by a valley are either two lines of text or the top
+# and bottom edges of one thick shape -- a solid bar binarizes to its outline,
+# so its hollow middle reads as a gap. What tells them apart is not the size of
+# the gap but whose ink it is: the edges of one shape are one component, whereas
+# two lines of text are made of different ones. When components common to both
+# runs carry more than this share of the ink on both sides, the two runs are one
+# object and the valley between them is not a line break.
+SAME_SHAPE_SHARE = 0.5
+
+# Splitting only ever helps a page, and it can only hurt a cropped line: cutting
+# a crop into bands sends it down the page path, which costs about five CER
+# points. So the splitter runs on images big enough to be a page at all -- A4 at
+# 100 DPI is 850x1100, while the test crops that were misrouted were 269x127 and
+# 292x94. Small images keep exactly the behaviour they had before.
+PAGE_MIN_SHORT_SIDE = 400
+
+# How many times to re-examine what the splitter produced. A block of six lines
+# does not always come apart in one pass.
+SPLIT_PASSES = 3
+
+
+def _ink_box(mask, box):
+    """Shrink a box to the ink actually inside it. None if there is none."""
+    sub = mask[box.y:box.y + box.h, box.x:box.x + box.w]
+    rows = np.flatnonzero((sub > 0).any(axis=1))
+    cols = np.flatnonzero((sub > 0).any(axis=0))
+    if rows.size == 0 or cols.size == 0:
+        return None
+    return LineBox(box.x + int(cols[0]), box.y + int(rows[0]),
+                   int(cols[-1] - cols[0] + 1), int(rows[-1] - rows[0] + 1))
+
+
+def _runs_are_one_shape(labels, run_a, run_b, share=SAME_SHAPE_SHARE):
+    """Do these two runs of ink belong to the same object?
+
+    Counted in pixels, not components: a descender from the line above reaches
+    into the line below and makes one component out of two lines, but it is a
+    thin stroke and carries almost none of either line's ink. The edges of a
+    single thick shape, by contrast, are the same component through and through.
+    """
+    top = labels[run_a[0]:run_a[1]]
+    bottom = labels[run_b[0]:run_b[1]]
+    top_ids, top_counts = np.unique(top[top > 0], return_counts=True)
+    bot_ids, bot_counts = np.unique(bottom[bottom > 0], return_counts=True)
+    if top_ids.size == 0 or bot_ids.size == 0:
+        return False
+
+    shared = np.intersect1d(top_ids, bot_ids, assume_unique=True)
+    if shared.size == 0:
+        return False
+    top_share = top_counts[np.isin(top_ids, shared)].sum() / top_counts.sum()
+    bot_share = bot_counts[np.isin(bot_ids, shared)].sum() / bot_counts.sum()
+    return top_share > share and bot_share > share
+
+
+def _cut_tall_box(mask, box, min_height):
+    """Cut one over-tall box at the valleys in its own row profile.
+
+    The page-wide profile threshold is a single number for the whole page, and
+    on real handwriting that is not enough: long ascenders and descenders keep
+    the profile above it right across the gap between two lines, and the
+    components then chain what is left -- on a phone scan of a notebook page, a
+    quarter of the components spanned more than one line and six lines came
+    back as a single box 879px tall.
+
+    Measuring again *inside* the block, against the block's own mean, puts the
+    threshold where the valleys are. The cuts are made at the middle of each
+    valley, so ascenders and descenders stay with the line they belong to
+    instead of being trimmed off at the ink boundary.
+    """
+    sub = mask[box.y:box.y + box.h, box.x:box.x + box.w]
+    profile = (sub > 0).sum(axis=1).astype(np.float32)
+    k = max(3, int(round(box.h * 0.02)) | 1)
+    profile = cv2.blur(profile.reshape(-1, 1), (1, k)).ravel()
+    ink = profile[profile > 0]
+    if ink.size == 0:
+        return [box]
+    thresh = VALLEY_FRAC * float(np.mean(ink))
+
+    # Runs of ink rows are the lines; the valleys between them are where to cut.
+    runs, start = [], None
+    for i, value in enumerate(profile):
+        if value > thresh and start is None:
+            start = i
+        elif value <= thresh and start is not None:
+            runs.append((start, i))
+            start = None
+    if start is not None:
+        runs.append((start, len(profile)))
+    runs = [r for r in runs if r[1] - r[0] >= min_height]
+    if len(runs) < 2:
+        return [box]
+
+    # Cut only between runs made of different ink. `_runs_are_one_shape` is what
+    # keeps this from slicing a single thick stroke, or a bar, across its hollow
+    # middle -- a mistake the row profile alone cannot see.
+    _, labels = cv2.connectedComponents(sub, connectivity=8)
+
+    cuts = [0]
+    for a, b in zip(runs, runs[1:]):
+        if not _runs_are_one_shape(labels, a, b):
+            cuts.append((a[1] + b[0]) // 2)
+    if len(cuts) == 1:
+        return [box]
+    cuts.append(box.h)
+
+    out = []
+    for top, bottom in zip(cuts, cuts[1:]):
+        piece = _ink_box(mask, LineBox(box.x, box.y + top, box.w, bottom - top))
+        if piece is not None and piece.h >= min_height:
+            out.append(piece)
+    return out or [box]
+
+
+def _split_tall_boxes(mask, boxes, min_height):
+    """Re-cut boxes that are far taller than the page's own typical line.
+
+    Only boxes that stand out against their own page are touched, so a page the
+    first pass already got right comes through untouched -- which is what keeps
+    the synthetic page benchmark where it was.
+    """
+    if not boxes or min(mask.shape) < PAGE_MIN_SHORT_SIDE:
+        return boxes
+
+    for _ in range(SPLIT_PASSES):
+        heights = sorted(b.h for b in boxes)
+        median_h = heights[(len(heights) - 1) // 2]
+        limit = TALL_BOX_FACTOR * median_h
+
+        out, changed = [], False
+        for b in boxes:
+            # With a single box there is no page median to stand out from -- and
+            # that is the worst case, not a safe one: a page whose every line
+            # chained together arrives here as one box. Always look inside it.
+            # The valley-shape test below is what says whether it is a block of
+            # lines or one thick shape, and the merge that follows reunites a
+            # crop that was only ever one line.
+            if len(boxes) == 1 or b.h > limit:
+                pieces = _cut_tall_box(mask, b, min_height)
+                changed = changed or len(pieces) > 1
+                out.extend(pieces)
+            else:
+                out.append(b)
+        boxes = sorted(out, key=lambda b: (b.y, b.x))
+        if not changed:
+            break
+    return boxes
 
 
 def _merge_overlapping(boxes, overlap_frac=0.2, thin_frac=0.55, near_frac=0.15):

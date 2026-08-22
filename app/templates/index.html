@@ -150,23 +150,40 @@
   <!-- Metrics -->
   <section class="band" id="metrics">
     <div class="shell">
+      <!-- Six tiles: each model's error rate followed immediately by its
+           accuracy. Source order keeps the two pairs adjacent, which is what
+           the one- and two-column layouts follow; the three-column desktop
+           grid places the tiles explicitly so a pair never straddles a row.
+           Accuracy is the complement of the CER beside it, measured the same
+           way -- said plainly in the note rather than presented as a second,
+           independent result. -->
       <ul class="metrics">
         <li class="metric reveal">
-          <b class="metric__num" data-count="9.99" data-decimals="2" data-suffix="%">0%</b>
+          <b class="metric__num" data-count="14.74" data-decimals="2" data-suffix="%">0%</b>
           <span class="metric__label">Printed CER</span>
-          <span class="metric__note">Fine-tuned Tesseract 5 LSTM</span>
+          <span class="metric__note">sin_sinlens_v5 on 10,000 held-out lines</span>
         </li>
         <li class="metric reveal" style="--i:1">
+          <b class="metric__num" data-count="85.26" data-decimals="2" data-suffix="%">0%</b>
+          <span class="metric__label">Printed accuracy</span>
+          <span class="metric__note">Characters correct — 100% minus the CER</span>
+        </li>
+        <li class="metric reveal" style="--i:2">
           <b class="metric__num" data-count="26.83" data-decimals="2" data-suffix="%">0%</b>
           <span class="metric__label">Handwritten CER</span>
           <span class="metric__note">Held-out test, down from 56.94%</span>
         </li>
-        <li class="metric reveal" style="--i:2">
+        <li class="metric reveal" style="--i:3">
+          <b class="metric__num" data-count="73.17" data-decimals="2" data-suffix="%">0%</b>
+          <span class="metric__label">Handwritten accuracy</span>
+          <span class="metric__note">Characters correct on the held-out test set</span>
+        </li>
+        <li class="metric reveal" style="--i:4">
           <b class="metric__num" data-count="95.0" data-decimals="1" data-suffix="%">0%</b>
           <span class="metric__label">Line detection</span>
           <span class="metric__note">Matched at IoU &gt; 0.5</span>
         </li>
-        <li class="metric reveal" style="--i:3">
+        <li class="metric reveal" style="--i:5">
           <b class="metric__num" data-count="128" data-decimals="0">0</b>
           <span class="metric__label">Character classes</span>
           <span class="metric__note">Frozen charset, blank at index 0</span>
@@ -409,9 +426,10 @@
         </div>
         <div class="note reveal" style="--i:2">
           <h3>Printed and handwritten CER are not comparable</h3>
-          <p>9.99% is full pages of real scans including segmentation errors. The
-             CRNN's printed pretraining hit 1.88%, but that was pre-cropped lines
-             from the corpus it trained on. Different tasks, different difficulty.</p>
+          <p>14.74% is the printed model on 10,000 held-out lines, decoded exactly
+             as the app serves them. The handwritten figure is a full page pipeline
+             including its own line segmentation. Different tasks, different
+             difficulty — read them side by side, not against each other.</p>
         </div>
       </div>
     </div>

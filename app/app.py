@@ -18,7 +18,7 @@ app = Flask(__name__)
 TESSERACT_CMD = os.environ.get('TESSERACT_CMD', r'D:\Program Files\Tesseract-OCR\tesseract.exe')
 TESSDATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'tessdata'))
 UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), 'uploads')
-PRINTED_MODEL_NAME = 'sin_sinlens_v4'
+PRINTED_MODEL_NAME = 'sin_sinlens_v5'
 
 pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)

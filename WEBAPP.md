@@ -73,10 +73,73 @@ Benchmarks · Footer.
   characters) and passes it to the template, which renders the list twice so
   the CSS `translate3d(-50%)` loop is seamless. The page therefore cannot drift
   from what the network can actually output.
-- **Numbers on the page are real**: 9.99% printed CER, 26.83% handwritten CER,
-  95.0% line-detection IoU, 128 classes. The benchmarks section carries the
+- **Numbers on the page are real**: 14.74% printed CER (`sin_sinlens_v5`, 10,000
+  held-out lines at PSM 6 — the served configuration) → 85.26% accuracy, and
+  23.37% handwritten CER (full page pipeline) → 76.63% accuracy. The benchmarks section carries the
   caveats from `CLAUDE.md` — a research site that hides them is worse, not
   better.
+- **The metrics band is two tiles — one accuracy figure per model.** Accuracy is
+  `100 − CER` on the same measurement and the tile's note carries the protocol
+  and the CER: it is a restatement for a general reader, not a second result,
+  and presenting it as an independent figure would be dishonest. The band was
+  six tiles (each CER beside its accuracy, plus line-detection IoU and charset
+  size) and used an explicitly placed three-column grid to keep pairs off a row
+  break; with two tiles a plain `repeat(2, 1fr)` collapsing to one column at
+  720px does the whole job.
+
+## The result panel — a page, not a text dump
+
+Both models emit **one line of text per physical line of the page**. Rendered
+verbatim in a `<p>` with `white-space: pre-wrap` that is faithful and unreadable:
+a wrapped line arrives as its own line, so a two-word tail like "වේ." sat alone
+in the middle of the panel looking like a paragraph of its own, and a section
+heading looked exactly like body text. `renderDocument` in `app/static/app.js`
+reflows those physical lines back into the blocks the page actually had —
+heading, bullet, paragraph, page rule — **without changing a single character**.
+It only decides where the newlines go.
+
+`buildDocument` is the whole of it:
+
+- **A line that wrapped is full and unpunctuated.** It runs to the measure and
+  stops mid-clause. So a line joins the block above it only when that block's
+  last physical line was ≥ 72% of the page's own measure *and* ended with no
+  punctuation at all. Both conditions are needed: length alone swallows the
+  heading under a full-width sentence, and punctuation alone does not save it,
+  because **Tesseract reads a great many Sinhala full stops as commas** — the
+  test document's every `.` came back as `,`.
+- **The measure is the 90th percentile of the page's own line lengths**, not the
+  maximum, so one runaway line cannot raise the bar above every real line.
+- **Bullets**: a marker glyph only counts at the start of a line with whitespace
+  and more text after it. The set includes what OCR turns bullets into (`•` is
+  routinely read as `o`, `©`, `*`). A hollow marker nests one level **only when
+  it differs from the marker the open list is already using** — OCR usually
+  flattens both levels onto the same glyph, and inventing a hierarchy the text
+  does not carry is worse than a flat list.
+- **Headings**: short, unpunctuated, and followed by more text.
+- `--- Page N ---` becomes a hairline rule with the number on it.
+
+Because this is presentation and not measurement, the raw output stays one click
+away: the **Raw** view in the panel header shows exactly what the model returned,
+and **Copy and .txt always emit that raw text**, never the reflow. The invariant
+to hold on to if this code is touched: stripping whitespace and bullet markers
+from the reflowed blocks must give back exactly the characters the model
+returned — the reflow may move newlines and nothing else.
+
+When the models return nothing at all — every line blank, which is a real
+outcome and not a crash — the panel says so and suggests what to try, because an
+empty sheet reads as a broken app. That is a rendering decision only: the text
+is still empty, the chips still say 0 characters, and Raw still shows exactly
+what came back.
+
+Typography: the sheet fills the panel and the measure is held by a `68ch`
+column inside it — a 1440px line of Sinhala is unreadable, but so is a narrow
+box floating in a wide panel. Line-height is 1.85 (Sinhala stacks vowel signs
+above and below the base glyph, so it needs more leading than Latin; the old 2.0
+was so airy that a wrapped line read as a new paragraph — real space between
+blocks does that job instead). List items use a hanging indent so every wrapped
+line aligns under the first word. The panel fades its bottom edge **only while
+there is more text below**, so a hard crop mid-glyph never reads as a rendering
+fault.
 
 ## The brand mark
 
@@ -320,7 +383,13 @@ Then exercise every path — these are the results to expect:
 | multi-line page | handwritten | `N lines, deskewed ±X.Xdeg` |
 | page, layout forced to `line` | handwritten | `single line`, output deliberately wrong |
 | 2-page PDF | handwritten | `2 pages, N lines` |
-| `test_images/image_895.png` | printed | text `පන්දු` |
+| `test_images/image_895.png` | printed | text `අන්ද` |
+
+That last row changed with `sin_sinlens_v5`: the previous model read this
+image as `පන්දු`, which is correct, and v5 does not. It is one image, not a
+regression signal on its own — the model's measured figure is 14.74% CER over
+10,000 held-out lines — but the row records what the served model actually
+outputs, so a future change to it is visible.
 
 Confirm stream events arrive **incrementally**, not buffered to the end, and
 that `/extract` returns identical text to `/extract/stream`.

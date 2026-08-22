@@ -97,6 +97,65 @@ def test_a_diacritic_strip_does_not_become_its_own_line():
     assert layout.lines[0].h >= 70   # the merged box covers both
 
 
+def make_written_page(n_lines=5, glyph_h=40, gap=60, connect=True):
+    """A page of glyph-like blobs, optionally with strokes touching the line below.
+
+    Solid bars are not a stand-in for handwriting here: a wide solid rectangle
+    binarizes to its outline, so its row profile has a hollow middle that looks
+    like a gap between lines. Rows of small blobs binarize the way real glyphs do.
+    """
+    height = 2 * gap + n_lines * glyph_h + (n_lines - 1) * gap
+    arr = np.full((height, 900), 255, np.uint8)
+    tops = [gap + i * (glyph_h + gap) for i in range(n_lines)]
+    for y in tops:
+        for x in range(60, 840, 35):
+            arr[y:y + glyph_h, x:x + 20] = 0
+    if connect:
+        # Descenders that run into the line below -- what makes the components
+        # chain on a real page.
+        for y in tops[:-1]:
+            for x in (200, 500, 760):
+                arr[y + glyph_h:y + glyph_h + gap + 4, x:x + 4] = 0
+    return Image.fromarray(arr), tops
+
+
+def test_lines_touching_the_line_below_are_still_separated():
+    """Real handwriting joins one line to the next, and the components then chain.
+
+    On a phone scan of a notebook page this was the whole failure: 24 of 125
+    components spanned more than one line, six lines came back as one box 879px
+    tall, the routing check then read that as a single-line crop, and the app
+    returned an empty string. `_split_tall_boxes` cuts such a block back apart.
+    """
+    img, tops = make_written_page(n_lines=5, connect=True)
+    layout = seg.segment_page(img, do_deskew=False)
+    assert len(layout.lines) == 5
+    # Each box must cover its own line's glyphs. It may start higher than the
+    # glyphs do -- the cut is made in the middle of the gap, so the descender
+    # coming down from the line above rides along with the line it touches,
+    # which is what a human would do with it too.
+    for box, top in zip(layout.lines, tops):
+        assert box.y <= top and box.y + box.h >= top + 40
+
+
+def test_an_unconnected_page_is_unchanged_by_the_splitter():
+    """The splitter must not touch a page the first pass already got right."""
+    img, tops = make_written_page(n_lines=5, connect=False)
+    layout = seg.segment_page(img, do_deskew=False)
+    assert len(layout.lines) == 5
+
+
+def test_a_single_thick_shape_is_not_cut_at_its_hollow_middle():
+    """A solid block binarizes to two edges around a hollow centre. That is not
+    two lines: the gap is wider than the runs, which is the guard the splitter
+    uses to tell a block of text from one thick shape."""
+    arr = np.full((400, 900), 255, np.uint8)
+    arr[60:150, 50:850] = 0          # one thick bar
+    arr[250:290, 50:850] = 0         # a thinner one below it
+    layout = seg.segment_page(Image.fromarray(arr), do_deskew=False)
+    assert len(layout.lines) == 2
+
+
 def test_two_real_lines_of_unequal_height_stay_separate():
     """The counterpart risk: line boxes are cropped to their ink, so a line of
     short glyphs really is half the height of one with ascenders. Merging on

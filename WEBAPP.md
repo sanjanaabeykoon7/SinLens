@@ -73,10 +73,19 @@ Benchmarks · Footer.
   characters) and passes it to the template, which renders the list twice so
   the CSS `translate3d(-50%)` loop is seamless. The page therefore cannot drift
   from what the network can actually output.
-- **Numbers on the page are real**: 9.99% printed CER, 26.83% handwritten CER,
+- **Numbers on the page are real**: 14.74% printed CER (`sin_sinlens_v5`, 10,000
+  held-out lines at PSM 6 — the served configuration), 26.83% handwritten CER,
   95.0% line-detection IoU, 128 classes. The benchmarks section carries the
   caveats from `CLAUDE.md` — a research site that hides them is worse, not
   better.
+- **The metrics band is six tiles, each model's CER beside its accuracy.**
+  Accuracy is `100 − CER` on the same measurement, and the tile's note says so:
+  it is a restatement for a general reader, not a second result, and presenting
+  it as an independent figure would be dishonest. Source order is the two pairs
+  first (so the one- and two-column layouts pair them for free) and the
+  three-column desktop grid places tiles explicitly, because in source order a
+  pair would straddle the row break. `auto-fit, minmax()` is not usable at six
+  tiles — it orphans the sixth on its own row at ~1300px.
 
 ## The brand mark
 
@@ -320,7 +329,13 @@ Then exercise every path — these are the results to expect:
 | multi-line page | handwritten | `N lines, deskewed ±X.Xdeg` |
 | page, layout forced to `line` | handwritten | `single line`, output deliberately wrong |
 | 2-page PDF | handwritten | `2 pages, N lines` |
-| `test_images/image_895.png` | printed | text `පන්දු` |
+| `test_images/image_895.png` | printed | text `අන්ද` |
+
+That last row changed with `sin_sinlens_v5`: the previous model read this
+image as `පන්දු`, which is correct, and v5 does not. It is one image, not a
+regression signal on its own — the model's measured figure is 14.74% CER over
+10,000 held-out lines — but the row records what the served model actually
+outputs, so a future change to it is visible.
 
 Confirm stream events arrive **incrementally**, not buffered to the end, and
 that `/extract` returns identical text to `/extract/stream`.

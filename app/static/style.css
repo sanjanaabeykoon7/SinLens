@@ -250,15 +250,45 @@ button { font: inherit; color: inherit; }
 /* ============================================================== metrics === */
 
 .band { border-block: 1px solid var(--border); background: var(--surface); }
+/* Six tiles, and each model's CER must stay beside its accuracy at every
+   width. Source order is the two pairs first, so the one- and two-column
+   layouts get that for free. `auto-fit, minmax(210px, 1fr)` is not usable
+   here: at ~1300px it packs five across and orphans the sixth, which reads as
+   a mistake. */
 .metrics {
   list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  display: grid; grid-template-columns: repeat(3, 1fr);
 }
 .metric {
   padding: 2.6rem 1.75rem;
   border-left: 1px solid var(--border);
 }
-.metric:first-child { border-left: 0; }
+
+/* Three columns: placed explicitly, because in source order a pair would
+   straddle the row break. Row 1 is the printed pair, row 2 the handwritten
+   pair, and the two standalone figures take the third column. */
+.metric:nth-child(1) { grid-area: 1 / 1; }
+.metric:nth-child(2) { grid-area: 1 / 2; }
+.metric:nth-child(5) { grid-area: 1 / 3; }
+.metric:nth-child(3) { grid-area: 2 / 1; }
+.metric:nth-child(4) { grid-area: 2 / 2; }
+.metric:nth-child(6) { grid-area: 2 / 3; }
+/* Rules between cells only, by placed position: nothing on the left edge, and
+   a top border on the second row. */
+.metric:nth-child(1), .metric:nth-child(3) { border-left: 0; }
+.metric:nth-child(3), .metric:nth-child(4), .metric:nth-child(6) {
+  border-top: 1px solid var(--border);
+}
+
+/* Two columns: source order already pairs them, so let it flow. */
+@media (max-width: 1080px) {
+  .metrics { grid-template-columns: repeat(2, 1fr); }
+  .metric:nth-child(n) { grid-area: auto; }
+  .metric:nth-child(odd) { border-left: 0; }
+  .metric:nth-child(even) { border-left: 1px solid var(--border); }
+  .metric:nth-child(-n + 2) { border-top: 0; }
+  .metric:nth-child(n + 3) { border-top: 1px solid var(--border); }
+}
 .metric__num {
   display: block;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
@@ -581,7 +611,12 @@ button { font: inherit; color: inherit; }
   .shell { width: min(1440px, 100% - 2rem); }
   .nav__links { display: none; }
   .modes { grid-template-columns: 1fr; }
+  .metrics { grid-template-columns: 1fr; }
   .metric { border-left: 0; border-top: 1px solid var(--border); padding: 1.75rem 1.25rem; }
+  /* Restate at this specificity: the two-column block's `:nth-child(-n + 2)`
+     rule outranks a bare `.metric` and would otherwise leave the second tile
+     with no rule above it in the stack. */
+  .metric:nth-child(n) { grid-area: auto; border-left: 0; border-top: 1px solid var(--border); }
   .metric:first-child { border-top: 0; }
   .work__panel { flex-direction: column; align-items: flex-start; }
   .result__text { font-size: 1.15rem; padding: 1rem; }

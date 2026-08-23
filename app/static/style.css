@@ -250,45 +250,18 @@ button { font: inherit; color: inherit; }
 /* ============================================================== metrics === */
 
 .band { border-block: 1px solid var(--border); background: var(--surface); }
-/* Six tiles, and each model's CER must stay beside its accuracy at every
-   width. Source order is the two pairs first, so the one- and two-column
-   layouts get that for free. `auto-fit, minmax(210px, 1fr)` is not usable
-   here: at ~1300px it packs five across and orphans the sixth, which reads as
-   a mistake. */
+/* Two tiles, one accuracy figure per model: side by side above 720px, stacked
+   below. Rules between cells only -- nothing on the outer edges. */
 .metrics {
   list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(2, 1fr);
 }
 .metric {
   padding: 2.6rem 1.75rem;
   border-left: 1px solid var(--border);
 }
+.metric:first-child { border-left: 0; }
 
-/* Three columns: placed explicitly, because in source order a pair would
-   straddle the row break. Row 1 is the printed pair, row 2 the handwritten
-   pair, and the two standalone figures take the third column. */
-.metric:nth-child(1) { grid-area: 1 / 1; }
-.metric:nth-child(2) { grid-area: 1 / 2; }
-.metric:nth-child(5) { grid-area: 1 / 3; }
-.metric:nth-child(3) { grid-area: 2 / 1; }
-.metric:nth-child(4) { grid-area: 2 / 2; }
-.metric:nth-child(6) { grid-area: 2 / 3; }
-/* Rules between cells only, by placed position: nothing on the left edge, and
-   a top border on the second row. */
-.metric:nth-child(1), .metric:nth-child(3) { border-left: 0; }
-.metric:nth-child(3), .metric:nth-child(4), .metric:nth-child(6) {
-  border-top: 1px solid var(--border);
-}
-
-/* Two columns: source order already pairs them, so let it flow. */
-@media (max-width: 1080px) {
-  .metrics { grid-template-columns: repeat(2, 1fr); }
-  .metric:nth-child(n) { grid-area: auto; }
-  .metric:nth-child(odd) { border-left: 0; }
-  .metric:nth-child(even) { border-left: 1px solid var(--border); }
-  .metric:nth-child(-n + 2) { border-top: 0; }
-  .metric:nth-child(n + 3) { border-top: 1px solid var(--border); }
-}
 .metric__num {
   display: block;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
@@ -494,14 +467,76 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--border); border-radius: 999px; padding: .22rem .7rem;
 }
 
-.result__text {
-  font-family: 'Noto Sans Sinhala', sans-serif;
-  font-size: 1.32rem; line-height: 2;
-  max-width: 70ch;              /* a 1440px line of Sinhala is unreadable */
+/* The output is shown as a page, not as a text dump. The sheet fills the
+   panel, and the measure is held by the column inside it -- a 1440px line of
+   Sinhala is unreadable, but so is a narrow box floating in a wide panel. */
+.result__paper {
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px;
-  padding: 1.4rem; margin: 0 0 1.1rem;
-  max-height: 480px; overflow-y: auto;
-  white-space: pre-wrap; word-break: break-word;
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  margin: 0 0 1.1rem;
+  max-height: min(62vh, 560px); overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.result__paper.is-clipped {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 42px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 42px), transparent);
+}
+.doc, .result__raw {
+  max-width: 68ch; margin-inline: auto;
+  font-family: 'Noto Sans Sinhala', sans-serif;
+  word-break: break-word;
+}
+/* Sinhala stacks vowel signs above and below the base glyph, so it needs more
+   leading than Latin -- but 2.0 was so airy that a wrapped line read as a new
+   paragraph. 1.85 with real space between blocks does the separating instead. */
+.doc { font-size: 1.16rem; line-height: 1.85; color: var(--text); }
+.doc > * + * { margin-top: .85rem; }
+
+.doc__head {
+  margin: 1.9rem 0 0; font-size: 1.16rem; font-weight: 700; line-height: 1.6;
+  color: var(--text);
+}
+.doc > .doc__head:first-child { margin-top: 0; }
+.doc__para { margin: 0; }
+
+.doc__empty {
+  font-family: 'Inter', system-ui, sans-serif; font-size: .95rem; line-height: 1.7;
+  color: var(--text-dim); text-align: center; padding: 1.5rem 0;
+}
+.doc__empty p { margin: 0; }
+.doc__emptyHead { font-weight: 600; color: var(--text); margin-bottom: .4rem !important; }
+
+.doc__list { list-style: none; margin: 0; padding: 0; }
+.doc__list > li + li { margin-top: .6rem; }
+/* Hanging indent: the marker sits in the gutter and every wrapped line lines up
+   under the first word, which is what makes a list read as a list. */
+.doc__item {
+  position: relative; padding-left: 1.6rem;
+}
+.doc__item::before {
+  content: '\2022';
+  position: absolute; left: .35rem; top: 0;
+  color: var(--accent); font-size: .95em; line-height: inherit;
+}
+.doc__item--sub { margin-left: 1.7rem; }
+.doc__item--sub::before { content: '\25E6'; }
+
+/* Page rule: a hairline with the number sitting on it. */
+.doc__page {
+  display: flex; align-items: center; gap: .8rem;
+  margin: 2rem 0 1.4rem;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: .68rem; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--text-faint);
+}
+.doc__page::before, .doc__page::after {
+  content: ''; flex: 1; height: 1px; background: var(--border);
+}
+.doc > .doc__page:first-child { margin-top: 0; }
+
+.result__raw {
+  margin: 0; font-size: 1rem; line-height: 1.9; color: var(--text-dim);
+  white-space: pre-wrap;
 }
 
 /* error */
@@ -613,12 +648,9 @@ button { font: inherit; color: inherit; }
   .modes { grid-template-columns: 1fr; }
   .metrics { grid-template-columns: 1fr; }
   .metric { border-left: 0; border-top: 1px solid var(--border); padding: 1.75rem 1.25rem; }
-  /* Restate at this specificity: the two-column block's `:nth-child(-n + 2)`
-     rule outranks a bare `.metric` and would otherwise leave the second tile
-     with no rule above it in the stack. */
-  .metric:nth-child(n) { grid-area: auto; border-left: 0; border-top: 1px solid var(--border); }
   .metric:first-child { border-top: 0; }
   .work__panel { flex-direction: column; align-items: flex-start; }
-  .result__text { font-size: 1.15rem; padding: 1rem; }
+  .result__paper { padding: 1rem; }
+  .doc { font-size: 1.05rem; }
   .hero__body { padding: 7rem 0 5rem; }
 }

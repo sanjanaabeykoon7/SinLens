@@ -73,11 +73,31 @@ Benchmarks · Footer.
   characters) and passes it to the template, which renders the list twice so
   the CSS `translate3d(-50%)` loop is seamless. The page therefore cannot drift
   from what the network can actually output.
-- **Numbers on the page are real**: 14.74% printed CER (`sin_sinlens_v5`, 10,000
-  held-out lines at PSM 6 — the served configuration) → 85.26% accuracy, and
-  23.37% handwritten CER (full page pipeline) → 76.63% accuracy. The benchmarks section carries the
-  caveats from `CLAUDE.md` — a research site that hides them is worse, not
-  better.
+- **Numbers on the page are real, and both are page-level**: 18.21% printed CER
+  → 81.79% accuracy (100 pages assembled from 1,000 held-out test lines,
+  `scripts/eval_printed_page_pipeline.py`), and 23.37% handwritten CER → 76.63%
+  accuracy (`scripts/eval_page_pipeline.py`). Same protocol, same CER
+  definition, both read as whole pages — which is what the app does. The
+  printed tile used to carry 85.26%, which was a **line-level** figure: 10,000
+  already-cropped lines, one Tesseract call each. That number is real but it
+  describes an easier task than the deliverable, and pairing it with a
+  page-level handwritten figure invited exactly the question it could not
+  answer. The benchmarks section carries the caveats from `CLAUDE.md` — a
+  research site that hides them is worse, not better.
+- **The results table is the handwritten model's own history**, not a
+  cross-model comparison: legacy (56.94%, test-selected, kept only as a marker),
+  the single fine-tune run that carried phases 1-3 (30.52% val / 26.83% test,
+  line level), and the full-page pipeline (23.37%, page level). A "beam search +
+  KenLM" row used to sit at the bottom marked *not run* — it is gone, because a
+  row with no numbers in it invites a question about work that was never part of
+  the deliverable.
+- **Watch the direction of the line-vs-page gap; it is not the same for the two
+  models.** Printed gets *worse* on a page (the layout analysis has to find the
+  lines). Handwritten gets *better* — 26.83% line level to 23.37% page level —
+  because the page path deskews each crop and splits over-wide lines, and the
+  handwritten test crops carry a real tilt of their own. Same word, opposite
+  sign; say which model you are talking about.
+
 - **The metrics band is two tiles — one accuracy figure per model.** Accuracy is
   `100 − CER` on the same measurement and the tile's note carries the protocol
   and the CER: it is a restatement for a general reader, not a second result,

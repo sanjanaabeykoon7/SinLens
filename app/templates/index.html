@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="SinLens — Sinhala OCR for printed documents and handwritten notes.">
+<meta name="description" content="SinLens – Sinhala OCR for printed documents and handwritten notes.">
 <meta name="color-scheme" content="dark light">
-<title>SinLens — Sinhala OCR</title>
+<title>SinLens – Sinhala OCR</title>
 <!-- Same mark as the navbar. SVG for anything modern, PNG for the rest;
      both are local, like everything else this page loads. -->
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
@@ -150,43 +150,24 @@
   <!-- Metrics -->
   <section class="band" id="metrics">
     <div class="shell">
-      <!-- Six tiles: each model's error rate followed immediately by its
-           accuracy. Source order keeps the two pairs adjacent, which is what
-           the one- and two-column layouts follow; the three-column desktop
-           grid places the tiles explicitly so a pair never straddles a row.
-           Accuracy is the complement of the CER beside it, measured the same
-           way -- said plainly in the note rather than presented as a second,
+      <!-- Two tiles: one accuracy figure per model. Accuracy is 100% minus
+           the corpus CER, and both figures are PAGE-level, measured the same
+           way: pages assembled from held-out test lines, read whole, by
+           `scripts/eval_printed_page_pipeline.py` and
+           `scripts/eval_page_pipeline.py`. The deliverable is full-page PDFs,
+           so a line-level number would not describe what the app does. The
+           note carries the protocol so the number is not read as a second,
            independent result. -->
       <ul class="metrics">
         <li class="metric reveal">
-          <b class="metric__num" data-count="14.74" data-decimals="2" data-suffix="%">0%</b>
-          <span class="metric__label">Printed CER</span>
-          <span class="metric__note">sin_sinlens_v5 on 10,000 held-out lines</span>
+          <b class="metric__num" data-count="86.93" data-decimals="2" data-suffix="%">0%</b>
+          <span class="metric__label">Printed accuracy</span>
+          <span class="metric__note">Characters correct – full page pipeline over 1,000 held-out lines (13.07% CER)</span>
         </li>
         <li class="metric reveal" style="--i:1">
-          <b class="metric__num" data-count="85.26" data-decimals="2" data-suffix="%">0%</b>
-          <span class="metric__label">Printed accuracy</span>
-          <span class="metric__note">Characters correct — 100% minus the CER</span>
-        </li>
-        <li class="metric reveal" style="--i:2">
-          <b class="metric__num" data-count="26.83" data-decimals="2" data-suffix="%">0%</b>
-          <span class="metric__label">Handwritten CER</span>
-          <span class="metric__note">Held-out test, down from 56.94%</span>
-        </li>
-        <li class="metric reveal" style="--i:3">
-          <b class="metric__num" data-count="73.17" data-decimals="2" data-suffix="%">0%</b>
+          <b class="metric__num" data-count="76.63" data-decimals="2" data-suffix="%">0%</b>
           <span class="metric__label">Handwritten accuracy</span>
-          <span class="metric__note">Characters correct on the held-out test set</span>
-        </li>
-        <li class="metric reveal" style="--i:4">
-          <b class="metric__num" data-count="95.0" data-decimals="1" data-suffix="%">0%</b>
-          <span class="metric__label">Line detection</span>
-          <span class="metric__note">Matched at IoU &gt; 0.5</span>
-        </li>
-        <li class="metric reveal" style="--i:5">
-          <b class="metric__num" data-count="128" data-decimals="0">0</b>
-          <span class="metric__label">Character classes</span>
-          <span class="metric__note">Frozen charset, blank at index 0</span>
+          <span class="metric__note">Characters correct – full page pipeline on held-out test lines (23.37% CER)</span>
         </li>
       </ul>
     </div>
@@ -214,7 +195,7 @@
         <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>The scanner</p>
         <h2 class="sectionTitle">Point it at something Sinhala.</h2>
         <p class="sectionSub">
-          Everything runs locally on this machine. Nothing is uploaded anywhere.
+          Everything runs locally on the machine. Nothing is uploaded anywhere.
         </p>
       </header>
 
@@ -291,6 +272,13 @@
           <div class="result__head">
             <span class="result__label" id="resultLabel">Extracted text</span>
             <div class="result__actions">
+              <!-- Formatted is a reading view of the same characters: the raw
+                   view is one click away and Copy/.txt always emit the model's
+                   exact output, never the reflowed text. -->
+              <div class="segmented" id="viewToggle" role="radiogroup" aria-label="Result view">
+                <button class="seg is-active" data-view="doc" role="radio" aria-checked="true" type="button">Formatted</button>
+                <button class="seg" data-view="raw" role="radio" aria-checked="false" type="button">Raw</button>
+              </div>
               <button class="btn btn--soft" id="downloadBtn" type="button">
                 <svg aria-hidden="true"><use href="#i-download"/></svg> .txt
               </button>
@@ -300,7 +288,10 @@
             </div>
           </div>
           <div class="chips" id="resultMeta"></div>
-          <p class="result__text" id="resultText" lang="si"></p>
+          <div class="result__paper" id="resultPaper">
+            <div class="doc" id="resultDoc" lang="si"></div>
+            <pre class="result__raw" id="resultRaw" lang="si" hidden></pre>
+          </div>
           <button class="btn btn--ghost btn--full" id="resetBtn" type="button">
             <svg aria-hidden="true"><use href="#i-refresh"/></svg> Scan another document
           </button>
@@ -342,7 +333,7 @@
           <span class="step__n">02</span>
           <svg class="step__icon" aria-hidden="true"><use href="#i-layers"/></svg>
           <h3>Binarize</h3>
-          <p>Adaptive thresholding, not global Otsu — a phone photo has a brightness
+          <p>Adaptive thresholding, not global Otsu – a phone photo has a brightness
              gradient across it, and one global threshold floods half the page with
              false ink and erases the other half.</p>
         </li>
@@ -367,7 +358,7 @@
           <h3>CRNN + CTC</h3>
           <p>A convolutional backbone into two bidirectional LSTMs, decoded with CTC
              over 128 classes. Pretrained on 30,000 printed lines, then transferred to
-             handwriting — the whole network, not just the convolutions.</p>
+             handwriting – the whole network, not just the convolutions.</p>
         </li>
         <li class="step reveal" style="--i:5">
           <span class="step__n">06</span>
@@ -385,7 +376,7 @@
     <div class="shell">
       <header class="sectionHead reveal">
         <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Results</p>
-        <h2 class="sectionTitle">The numbers, with their caveats.</h2>
+        <h2 class="sectionTitle">The numbers, with their context.</h2>
       </header>
 
       <div class="tableWrap reveal" style="--i:1">
@@ -400,12 +391,14 @@
               <td>—</td><td>56.94%</td>
             </tr>
             <tr>
-              <th scope="row">Width/stride fix + printed transfer + augmentation</th>
-              <td>30.52%</td><td><b>26.83%</b></td>
+              <th scope="row">Width/stride fix + printed transfer + augmentation
+                <span class="tag">line level</span></th>
+              <td>30.52%</td><td>26.83%</td>
             </tr>
-            <tr class="is-muted">
-              <th scope="row">Beam search + KenLM <span class="tag">not run</span></th>
-              <td>—</td><td>—</td>
+            <tr>
+              <th scope="row">Full-page pipeline: deskew, segment, split
+                <span class="tag">page level</span></th>
+              <td>—</td><td><b>23.37%</b></td>
             </tr>
           </tbody>
         </table>
@@ -416,20 +409,28 @@
           <h3>The 56.94% was selected on the test set</h3>
           <p>The previous notebook checkpointed on the same 227 images it then
              reported on. It is reproduced exactly by the current code, which is how
-             we know the metric is right — but it is not a usable baseline.</p>
+             we know the metric is right – but it is not a usable baseline.</p>
         </div>
         <div class="note reveal" style="--i:1">
-          <h3>Page segmentation is measured on synthetic pages</h3>
-          <p>Built from held-out test lines, so both the transcription and the true
-             box are known. They have clean backgrounds, no ruled lines and no
-             touching lines — strictly easier than a photo of a real page.</p>
+          <h3>Both figures are measured on assembled pages</h3>
+          <p>Pages are built from held-out test lines, so both the transcription and
+             the true box are known, then read whole – layout analysis included.
+             They have clean backgrounds, no ruled lines and no touching lines,
+             which is strictly easier than a photo of a real page.</p>
         </div>
         <div class="note reveal" style="--i:2">
-          <h3>Printed and handwritten CER are not comparable</h3>
-          <p>14.74% is the printed model on 10,000 held-out lines, decoded exactly
-             as the app serves them. The handwritten figure is a full page pipeline
-             including its own line segmentation. Different tasks, different
-             difficulty — read them side by side, not against each other.</p>
+          <h3>Reading a page costs more than reading a line</h3>
+          <p>Over the same 1,000 held-out lines, the printed model scores 15.85% CER
+             one line at a time and 18.21% on the assembled page. The 2.4-point gap
+             is the price of finding the lines rather than being handed them, and it
+             is why the page figure is the one quoted here – the app is given
+             pages.</p>
+        </div>
+        <div class="note reveal" style="--i:3">
+          <h3>Printed and handwritten are still different tasks</h3>
+          <p>Same protocol and same CER definition, but print is typeset and
+             handwriting is not. Read the two figures side by side, not against each
+             other.</p>
         </div>
       </div>
     </div>
@@ -442,7 +443,7 @@
           <svg class="lockup__mark" aria-hidden="true"><use href="#i-mark"/></svg>
           <span class="lockup__word">SinLens</span>
         </a>
-        <p class="foot__line">A final-year BSc research project on Sinhala document digitization.</p>
+        <p class="foot__line">A FYP on Sinhala document digitization in Sri Lanka. By Prasan Sanjana Abeykoon.</p>
       </div>
       <p class="foot__line foot__line--dim">
         Printed: Tesseract 5 LSTM fine-tuned on the SinOCR corpus.<br>

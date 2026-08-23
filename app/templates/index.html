@@ -160,9 +160,9 @@
            independent result. -->
       <ul class="metrics">
         <li class="metric reveal">
-          <b class="metric__num" data-count="81.79" data-decimals="2" data-suffix="%">0%</b>
+          <b class="metric__num" data-count="86.93" data-decimals="2" data-suffix="%">0%</b>
           <span class="metric__label">Printed accuracy</span>
-          <span class="metric__note">Characters correct – full page pipeline over 1,000 held-out lines (18.21% CER)</span>
+          <span class="metric__note">Characters correct – full page pipeline over 1,000 held-out lines (13.07% CER)</span>
         </li>
         <li class="metric reveal" style="--i:1">
           <b class="metric__num" data-count="76.63" data-decimals="2" data-suffix="%">0%</b>
@@ -376,7 +376,7 @@
     <div class="shell">
       <header class="sectionHead reveal">
         <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Results</p>
-        <h2 class="sectionTitle">The numbers, with their caveats.</h2>
+        <h2 class="sectionTitle">The numbers, with their context.</h2>
       </header>
 
       <div class="tableWrap reveal" style="--i:1">
@@ -391,12 +391,14 @@
               <td>—</td><td>56.94%</td>
             </tr>
             <tr>
-              <th scope="row">Width/stride fix + printed transfer + augmentation</th>
-              <td>30.52%</td><td><b>26.83%</b></td>
+              <th scope="row">Width/stride fix + printed transfer + augmentation
+                <span class="tag">line level</span></th>
+              <td>30.52%</td><td>26.83%</td>
             </tr>
-            <tr class="is-muted">
-              <th scope="row">Beam search + KenLM <span class="tag">not run</span></th>
-              <td>—</td><td>—</td>
+            <tr>
+              <th scope="row">Full-page pipeline: deskew, segment, split
+                <span class="tag">page level</span></th>
+              <td>—</td><td><b>23.37%</b></td>
             </tr>
           </tbody>
         </table>
@@ -441,7 +443,7 @@
           <svg class="lockup__mark" aria-hidden="true"><use href="#i-mark"/></svg>
           <span class="lockup__word">SinLens</span>
         </a>
-        <p class="foot__line">A final-year BSc research project on Sinhala document digitization.</p>
+        <p class="foot__line">A FYP on Sinhala document digitization in Sri Lanka. By Prasan Sanjana Abeykoon.</p>
       </div>
       <p class="foot__line foot__line--dim">
         Printed: Tesseract 5 LSTM fine-tuned on the SinOCR corpus.<br>

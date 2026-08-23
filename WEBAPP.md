@@ -73,11 +73,17 @@ Benchmarks · Footer.
   characters) and passes it to the template, which renders the list twice so
   the CSS `translate3d(-50%)` loop is seamless. The page therefore cannot drift
   from what the network can actually output.
-- **Numbers on the page are real**: 14.74% printed CER (`sin_sinlens_v5`, 10,000
-  held-out lines at PSM 6 — the served configuration) → 85.26% accuracy, and
-  23.37% handwritten CER (full page pipeline) → 76.63% accuracy. The benchmarks section carries the
-  caveats from `CLAUDE.md` — a research site that hides them is worse, not
-  better.
+- **Numbers on the page are real, and both are page-level**: 18.21% printed CER
+  → 81.79% accuracy (100 pages assembled from 1,000 held-out test lines,
+  `scripts/eval_printed_page_pipeline.py`), and 23.37% handwritten CER → 76.63%
+  accuracy (`scripts/eval_page_pipeline.py`). Same protocol, same CER
+  definition, both read as whole pages — which is what the app does. The
+  printed tile used to carry 85.26%, which was a **line-level** figure: 10,000
+  already-cropped lines, one Tesseract call each. That number is real but it
+  describes an easier task than the deliverable, and pairing it with a
+  page-level handwritten figure invited exactly the question it could not
+  answer. The benchmarks section carries the caveats from `CLAUDE.md` — a
+  research site that hides them is worse, not better.
 - **The metrics band is two tiles — one accuracy figure per model.** Accuracy is
   `100 − CER` on the same measurement and the tile's note carries the protocol
   and the CER: it is a restatement for a general reader, not a second result,

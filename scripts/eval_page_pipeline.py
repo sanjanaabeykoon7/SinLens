@@ -23,6 +23,7 @@ Usage:
 
 import argparse
 import csv
+import json
 import os
 import random
 import sys
@@ -110,6 +111,7 @@ def main():
                     help='degrees of skew to apply; deskew must remove it')
     ap.add_argument('--seed', type=int, default=1337)
     ap.add_argument('--dump', default='', help='directory for box overlays')
+    ap.add_argument('--json', default='', help='write the totals to this file')
     args = ap.parse_args()
 
     from sinlens import infer
@@ -207,6 +209,43 @@ def main():
     print('=' * 64)
     print('\nSynthetic pages: clean background, no ruled lines, no touching\n'
           'lines. Easier than real scans -- report as a pipeline check.')
+
+    # stdout is lost the moment the terminal scrolls, and every figure printed
+    # above is quoted in the report. Persist the totals it was computed from,
+    # not just the percentages, so the claim has an artifact behind it.
+    if args.json:
+        results = {
+            'script': os.path.basename(__file__),
+            'recognizer_format': recognizer.format,
+            'protocol': 'pages assembled from held-out test lines, read whole',
+            'config': {
+                'pages': len(refs),
+                'lines_per_page': args.lines_per_page,
+                'skew_deg': args.skew,
+                'seed': args.seed,
+            },
+            'segmentation': {
+                'lines_detected': detected,
+                'lines_expected': expected,
+                'matched_iou_over_0_5': matched,
+                'matched_percent': round(100 * matched / expected, 4),
+                'residual_skew_mean_deg': round(float(np.mean(np.abs(skews))), 4),
+                'residual_skew_max_deg': round(float(np.max(np.abs(skews))), 4),
+            },
+            'cer_percent': {
+                'true_boxes': round(oracle, 4),
+                'true_boxes_plus_splitter': round(oracle_split, 4),
+                'full_page_pipeline': round(full, 4),
+            },
+            'char_accuracy_percent': {
+                'full_page_pipeline': round(100 - full, 4),
+            },
+        }
+        os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
+        with open(args.json, 'w', encoding='utf-8') as fh:
+            json.dump(results, fh, indent=2, ensure_ascii=False)
+        print()
+        print('results written to %s' % args.json)
 
 
 if __name__ == '__main__':

@@ -36,6 +36,7 @@ Usage:
 import argparse
 import csv
 import importlib.util
+import json
 import os
 import random
 import sys
@@ -135,6 +136,7 @@ def main():
     ap.add_argument('--seed', type=int, default=1337)
     ap.add_argument('--dump', default='', help='directory for the page images')
     ap.add_argument('--pdf', default='', help='also write the pages as one PDF')
+    ap.add_argument('--json', default='', help='write the totals to this file')
     args = ap.parse_args()
 
     serving = load_serving_code()
@@ -219,6 +221,42 @@ def main():
         print('\npages written to %s' % args.dump)
     if args.pdf:
         print('PDF written to %s' % args.pdf)
+
+    # stdout is lost the moment the terminal scrolls, and every figure printed
+    # above is quoted in the report. Persist the totals it was computed from,
+    # not just the percentages, so the claim has an artifact behind it.
+    if args.json:
+        results = {
+            'script': os.path.basename(__file__),
+            'model': serving.PRINTED_MODEL_NAME,
+            'psm': 6,
+            'protocol': 'pages assembled from held-out test lines, read whole',
+            'config': {
+                'pages': args.pages,
+                'lines_per_page': args.lines_per_page,
+                'skew_deg': args.skew,
+                'seed': args.seed,
+            },
+            'totals': {
+                'lines': len(line_refs),
+                'page_reference_characters': ref_chars,
+                'line_reference_characters': sum(len(r) for r in line_refs),
+            },
+            'line_level': {
+                'cer_percent': round(line_cer * 100, 4),
+                'char_accuracy_percent': round((1 - line_cer) * 100, 4),
+            },
+            'page_level': {
+                'cer_percent': round(page_cer * 100, 4),
+                'char_accuracy_percent': round((1 - page_cer) * 100, 4),
+            },
+            'cost_of_the_page_points': round((page_cer - line_cer) * 100, 4),
+        }
+        os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
+        with open(args.json, 'w', encoding='utf-8') as fh:
+            json.dump(results, fh, indent=2, ensure_ascii=False)
+        print()
+        print('results written to %s' % args.json)
 
 
 if __name__ == '__main__':

@@ -73,16 +73,17 @@ Benchmarks · Footer.
   characters) and passes it to the template, which renders the list twice so
   the CSS `translate3d(-50%)` loop is seamless. The page therefore cannot drift
   from what the network can actually output.
-- **Numbers on the page are real, and both are page-level**: 18.21% printed CER
-  → 81.79% accuracy (100 pages assembled from 1,000 held-out test lines,
-  `scripts/eval_printed_page_pipeline.py`), and 23.37% handwritten CER → 76.63%
+- **Numbers on the page are real, and both are page-level**: 13.07% printed CER
+  → 86.93% accuracy (100 pages assembled from 1,000 held-out test lines,
+  `scripts/eval_printed_page_pipeline.py`, measured through the preprocessing
+  the app serves as of 2026-08-23), and 23.37% handwritten CER → 76.63%
   accuracy (`scripts/eval_page_pipeline.py`). Same protocol, same CER
-  definition, both read as whole pages — which is what the app does. The
-  printed tile used to carry 85.26%, which was a **line-level** figure: 10,000
-  already-cropped lines, one Tesseract call each. That number is real but it
-  describes an easier task than the deliverable, and pairing it with a
-  page-level handwritten figure invited exactly the question it could not
-  answer. The benchmarks section carries the caveats from `CLAUDE.md` — a
+  definition, both read as whole pages — which is what the app does. **These are
+  the canonical figures; `CLAUDE.md` holds the older ones and says plainly that
+  they are superseded.** Two the tile has already outlived: 85.26% was
+  *line-level* (10,000 pre-cropped lines, one Tesseract call each — an easier
+  task than the deliverable), and 81.79% was the page figure under the *old*
+  preprocessing. The benchmarks section carries the caveats from `CLAUDE.md` — a
   research site that hides them is worse, not better.
 - **The results table is the handwritten model's own history**, not a
   cross-model comparison: legacy (56.94%, test-selected, kept only as a marker),

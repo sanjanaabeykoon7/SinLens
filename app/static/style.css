@@ -609,6 +609,61 @@ button { font: inherit; color: inherit; }
 .note h3 { margin: 0 0 .5rem; font-size: .98rem; font-weight: 600; }
 .note p { margin: 0; font-size: .88rem; color: var(--text-dim); }
 
+/* ========================================================== comparison ==== */
+
+/* Two cards, one per mode, each holding the same two bars: this project's
+   model against the off-the-shelf one, drawn to the same scale so the pair is
+   readable as a pair. The bars are character accuracy, not CER, because a
+   longer bar has to mean better -- a CER bar grows as the model gets worse. */
+
+.vs { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); margin-bottom: 2rem; }
+.vsCard {
+  padding: 1.6rem; border: 1px solid var(--border); border-radius: 16px;
+  background: var(--surface);
+}
+.vsCard__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .6rem; margin-bottom: 1.4rem; }
+.vsCard__title { margin: 0; font-size: 1.05rem; font-weight: 600; letter-spacing: -.015em; }
+.vsCard__scope { font-size: .75rem; color: var(--text-faint); font-family: 'IBM Plex Mono', monospace; }
+
+.vsBar { margin-bottom: 1.1rem; }
+.vsBar:last-of-type { margin-bottom: 1.2rem; }
+.vsBar__top { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .45rem; }
+.vsBar__name { font-size: .88rem; font-weight: 500; }
+.vsBar__val { font-family: 'IBM Plex Mono', monospace; font-size: .88rem; color: var(--text-dim); }
+.vsBar__val b { color: var(--text); font-weight: 600; }
+.vsBar__track { height: 10px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.vsBar__fill {
+  display: block; height: 100%; width: 0; border-radius: 999px;
+  background: var(--border-strong);
+  transition: width 1s cubic-bezier(.22,1,.36,1);
+  transition-delay: calc(var(--i, 0) * 80ms + 120ms);
+}
+/* The bar fills only once its card is revealed, so the growth is the thing the
+   eye catches. A reduced-motion user gets the same final width instantly --
+   the transition is what CSS drops, not the width itself. */
+.reveal.is-in .vsBar__fill { width: var(--w, 0); }
+.vsBar--ours .vsBar__fill { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.vsBar--ours .vsBar__name { color: var(--text); }
+.vsBar--base .vsBar__name { color: var(--text-dim); }
+
+.vsCard__delta {
+  margin: 0; padding-top: 1rem; border-top: 1px solid var(--border);
+  font-size: .84rem; color: var(--text-dim);
+}
+.vsCard__delta b { color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+
+/* A dash in the support matrix means "cannot do this at all", which is a
+   different statement from a bad score and must not be read as one. */
+.table td.is-na { color: var(--text-faint); }
+
+/* Model and file names read as identifiers, not prose. The browser default
+   would pick a monospace face that is not the one this page loads. */
+.note code, .table code {
+  font-family: 'IBM Plex Mono', monospace; font-size: .92em;
+  color: var(--text); background: var(--surface-3);
+  padding: .08em .35em; border-radius: 5px;
+}
+
 /* ================================================================ foot ==== */
 
 .foot { border-top: 1px solid var(--border); padding: 3rem 0; background: var(--surface); }

@@ -61,8 +61,8 @@ particle module cannot take the scanner down with it.
 
 ## Page structure
 
-Nav (fixed) · Hero · Metrics · Charset marquee · **Studio** · How it works ·
-Benchmarks · Footer.
+Nav (fixed) · Hero · Metrics · Charset marquee · **Studio** · Comparison ·
+How it works · Benchmarks · Footer.
 
 - **The hero is always dark, in both themes.** `.forceDark` restates the dark
   tokens locally. The particle field only reads on black, and a light-mode
@@ -107,6 +107,70 @@ Benchmarks · Footer.
   size) and used an explicitly placed three-column grid to keep pairs off a row
   break; with two tiles a plain `repeat(2, 1fr)` collapsing to one column at
   720px does the whole job.
+
+## The comparison section — `#compare`, directly below the studio
+
+Added 2026-08-27, at the supervisor's request: the site claimed two accuracy
+figures and never said what the alternative scores. It sits **below the
+scanner** so a visitor sees the thing work first and the justification second.
+
+Every number in it is read out of **`output/eval_baselines.json`**, written by
+`scripts/eval_baselines.py`. Edit that file's output, never the markup by hand.
+
+| | SinLens | Tesseract stock `sin` | gap |
+|---|---|---|---|
+| printed, 100 pages / 1,000 lines | **13.07%** CER | 47.93% CER | −34.86 pts, 72.7% of errors removed |
+| handwritten, 12 pages / 120 lines | **23.35%** CER | 80.49% CER | −57.14 pts, 71.0% removed |
+
+Four decisions behind it, each of which a lecturer can and should poke at:
+
+- **The baseline is the model SinLens was fine-tuned from.** Stock
+  `sin.traineddata` is Google's Sinhala LSTM and `sin_sinlens_v5` starts from
+  it, so the gap measures exactly what 30,000 lines of training bought. Any
+  other baseline would be comparing two unrelated things.
+- **`eval_baselines.py` does not re-measure SinLens.** It reads
+  `eval_printed_page_pipeline.json` and `eval_page_pipeline.json` and runs only
+  the baseline over the same pages. Re-measuring produced a *second*, slightly
+  different printed figure — 12.55% instead of 13.07% — purely because the
+  script sliced the test pool without the shuffle the canonical script applies
+  first. Two published numbers for one thing is the failure mode; the script now
+  guards against it by refusing to write a comparison unless the recorded run's
+  page count, lines-per-page, seed **and reference-character total** all match.
+- **The baseline gets every advantage.** Same assembled pages, the same adaptive
+  preprocessing built for SinLens, the same PSM 6, the same empty-result retry.
+  Only `lang` differs.
+- **The bars are accuracy, not CER**, because a longer bar has to mean better. A
+  CER bar grows as the model gets worse and reads backwards at a glance. The
+  CER is printed next to each bar so nothing is hidden.
+
+**The support table states capabilities, never statuses.** Its cells say
+**"No model"** — the engine has no Sinhala to run — and `.is-na` styles them
+faint so they are not misread as a bad score. A cell reading *"not evaluated"*
+is not a finding and has no place in a results table; the row was originally
+written that way for the cloud APIs and was rightly rejected. Every claim is
+checked against the engine's own language list, dated **2026-08-27**, with the
+URLs in `OTHER_ENGINES` in `scripts/eval_baselines.py`:
+
+- **EasyOCR 1.7.2** — probed on the machine at run time, not quoted from its
+  README: `easyocr.config` lists 86 languages and `si` is not one.
+- **PaddleOCR, docTR** — no Sinhala recognition model published.
+- **Google Cloud Vision** — Sinhala *is* listed, as `si` / `Sinh`, but under
+  **Experimental** languages and for printed text only; it is absent from the
+  supported handwriting scripts. Its printed cell reads "Cloud only" because
+  the engine exists but needs a key and a network call. **Do not say Vision
+  cannot read printed Sinhala** — say it is experimental, and that an offline
+  deliverable cannot call it.
+- **Azure AI Vision (Read)** — Sinhala is in neither the printed nor the
+  handwritten list; handwriting is nine languages.
+- **Amazon Textract** — six Latin-script languages, handwriting English only.
+
+Re-verify before the viva. Vendors move languages between tiers, and Google
+Vision's Sinhala row is the one most likely to change.
+
+The handwritten row needs saying out loud when the section is presented: there
+is **no off-the-shelf Sinhala handwriting recogniser** to compare against, so
+the printed engine stands in. At 80.49% CER it is not reading the page. Read
+that row as *nothing existing does this*, not as a close contest.
 
 ## The result panel — a page, not a text dump
 

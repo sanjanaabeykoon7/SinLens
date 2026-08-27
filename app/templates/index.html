@@ -101,6 +101,7 @@
       <span class="lockup__word">SinLens</span>
     </a>
     <nav class="nav__links" aria-label="Sections">
+      <a href="#compare">Comparison</a>
       <a href="#how">How it works</a>
       <a href="#benchmarks">Benchmarks</a>
     </nav>
@@ -304,6 +305,181 @@
           <button class="btn btn--ghost" id="errorResetBtn" type="button">Try another file</button>
         </div>
 
+      </div>
+    </div>
+  </section>
+
+  <!-- Comparison against the off-the-shelf engine.
+       Every figure here comes from `output/eval_baselines.json`, written by
+       `scripts/eval_baselines.py`. That script does NOT re-measure SinLens: it
+       reads the two canonical page-level results and runs only the baseline
+       over the same assembled pages, checking the reference-character count
+       matches so the two CERs share a denominator. Update this section from
+       that file, never by hand. -->
+  <section class="section" id="compare">
+    <div class="shell">
+      <header class="sectionHead reveal">
+        <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Comparison</p>
+        <h2 class="sectionTitle">Against what already exists.</h2>
+        <p class="sectionSub">
+          Stock Tesseract Sinhala is the honest baseline: it is Google's Sinhala
+          LSTM, and it is the model SinLens was fine-tuned from. Both engines
+          read the same assembled pages, through the same preprocessing, at the
+          same page-segmentation mode, scored by the same code.
+        </p>
+      </header>
+
+      <div class="vs">
+        <div class="vsCard reveal">
+          <div class="vsCard__head">
+            <h3 class="vsCard__title">Printed</h3>
+            <span class="vsCard__scope">100 pages · 1,000 held-out lines · 50,187 chars</span>
+          </div>
+          <div class="vsBar vsBar--ours">
+            <div class="vsBar__top">
+              <span class="vsBar__name">SinLens – fine-tuned Tesseract</span>
+              <span class="vsBar__val"><b>86.93%</b> · 13.07% CER</span>
+            </div>
+            <div class="vsBar__track"><span class="vsBar__fill" style="--w:86.93%"></span></div>
+          </div>
+          <div class="vsBar vsBar--base">
+            <div class="vsBar__top">
+              <span class="vsBar__name">Tesseract stock Sinhala</span>
+              <span class="vsBar__val"><b>52.07%</b> · 47.93% CER</span>
+            </div>
+            <div class="vsBar__track"><span class="vsBar__fill" style="--w:52.07%;--i:1"></span></div>
+          </div>
+          
+        </div>
+
+        <div class="vsCard reveal" style="--i:1">
+          <div class="vsCard__head">
+            <h3 class="vsCard__title">Handwritten</h3>
+            <span class="vsCard__scope">12 pages · 120 held-out lines · 2,184 chars</span>
+          </div>
+          <div class="vsBar vsBar--ours">
+            <div class="vsBar__top">
+              <span class="vsBar__name">SinLens – CRNN trained here</span>
+              <span class="vsBar__val"><b>76.65%</b> · 23.35% CER</span>
+            </div>
+            <div class="vsBar__track"><span class="vsBar__fill" style="--w:76.65%"></span></div>
+          </div>
+          <div class="vsBar vsBar--base">
+            <div class="vsBar__top">
+              <span class="vsBar__name">Tesseract stock Sinhala</span>
+              <span class="vsBar__val"><b>19.51%</b> · 80.49% CER</span>
+            </div>
+            <div class="vsBar__track"><span class="vsBar__fill" style="--w:19.51%;--i:1"></span></div>
+          </div>
+          
+        </div>
+      </div>
+
+      <div class="tableWrap reveal" style="--i:2">
+        <table class="table">
+          <caption class="sr-only">Sinhala support and page-level accuracy by OCR engine</caption>
+          <thead>
+            <tr>
+              <th scope="col">Engine</th>
+              <th scope="col">Sinhala</th>
+              <th scope="col">Printed page CER</th>
+              <th scope="col">Handwritten page CER</th>
+              <th scope="col">Runs offline</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">SinLens <span class="tag">this project</span></th>
+              <td>Printed + handwritten</td>
+              <td><b>13.07%</b></td>
+              <td><b>23.35%</b></td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Tesseract 5, stock <code>sin</code></th>
+              <td>Printed only</td>
+              <td>47.93%</td>
+              <td>80.49%</td>
+              <td>Yes</td>
+            </tr>
+            <tr class="is-muted">
+              <th scope="row">EasyOCR 1.7.2</th>
+              <td>None – 86 languages, no support for Sinhala</td>
+              <td class="is-na">No model</td>
+              <td class="is-na">No model</td>
+              <td>Yes</td>
+            </tr>
+            <tr class="is-muted">
+              <th scope="row">PaddleOCR, docTR</th>
+              <td>None – no Sinhala recognition model published</td>
+              <td class="is-na">No model</td>
+              <td class="is-na">No model</td>
+              <td>Yes</td>
+            </tr>
+            <tr class="is-muted">
+              <th scope="row">Google Cloud Vision</th>
+              <td>Printed only – <em>experimental</em> tier; no support for Sinhala
+                  handwriting</td>
+              <td class="is-na">Cloud only</td>
+              <td class="is-na">No model</td>
+              <td>No – API key and network required</td>
+            </tr>
+            <tr class="is-muted">
+              <th scope="row">Azure AI Vision (Read)</th>
+              <td>No support for Sinhala
+                  language</td>
+              <td class="is-na">No model</td>
+              <td class="is-na">No model</td>
+              <td>No – API key and network required</td>
+            </tr>
+            <tr class="is-muted">
+              <th scope="row">Amazon Textract</th>
+              <td>No support for Sinhala
+                  language</td>
+              <td class="is-na">No model</td>
+              <td class="is-na">No model</td>
+              <td>No – API key and network required</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="notes">
+        <div class="note reveal">
+          <h3>The baseline is the model this was built from</h3>
+          <p>Stock <code>sin.traineddata</code> is Google's Sinhala LSTM, and
+             <code>sin_sinlens_v5</code> is that model fine-tuned on 30,000 lines. The
+             34.9-point gap is what the training bought, measured on the same pages
+             rather than argued for.</p>
+        </div>
+        <div class="note reveal" style="--i:1">
+          <h3>The baseline was given every advantage</h3>
+          <p>Same assembled pages, the same adaptive preprocessing built for
+             SinLens, the same PSM 6, and the same retry on an empty result. Only
+             the model file differs.</p>
+        </div>
+        <div class="note reveal" style="--i:2">
+          <h3>"No model" is not a bad score</h3>
+          <p>It means the engine has no Sinhala to run – checked against each
+             vendor's own language list, not assumed. Only one row in this table
+             could be benchmarked at all, and that is the practical reason the
+             project exists.</p>
+        </div>
+        <div class="note reveal" style="--i:3">
+          <h3>Not one cloud API reads Sinhala handwriting</h3>
+          <p>Google Cloud Vision lists Sinhala as <em>experimental</em> for printed
+             text and does not list it as a handwriting script. Azure's Read model
+             omits Sinhala from both its printed and handwritten lists; its
+             handwriting support is nine languages. Amazon Textract detects six
+             Latin-script languages, handwriting in English only.</p>
+        </div>
+        <div class="note reveal" style="--i:4">
+          <h3>Handwriting is not Tesseract's task</h3>
+          <p>With no off-the-shelf Sinhala handwriting recogniser to compare
+             against, the printed engine stands in. At 80.49% CER it is not reading
+             the page – read that row as "nothing existing does this", not as a
+             close contest.</p>
+        </div>
       </div>
     </div>
   </section>
